@@ -1,6 +1,6 @@
 # 🧿 `safer`: A safer writer 🧿
 
-Avoid partial writes or corruption!
+Replace named files on successful close or defer delivery to an existing stream.
 
 `safer` wraps file streams, sockets, or a callable, and offers an open-like
 API for named files.
@@ -176,9 +176,10 @@ It's easy to write broken JSON if something within it doesn't serialize.
         json.dump(data, fp)
         # If an exception is raised, the file is unchanged.
 
-`safer.open(filename)` returns a file stream `fp` like `open(filename)`
-would, except that `fp` writes to memory stream or a temporary file in the
-same directory.
+`safer.open(filename)` reads. Use `safer.open(filename, 'w')` to replace a
+file. Wrapping an existing stream cannot undo truncation from native open.
+Disk buffering replays chunks to existing streams. Only named targets use
+replacement or an exclusive hard link.
 
 If `fp` is used as a context manager and an exception is raised, then the
 property `fp.safer_failed` on the stream is automatically set to `True`.

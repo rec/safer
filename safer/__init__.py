@@ -58,9 +58,8 @@ def writer(
     """
     Write safely to file streams, sockets and callables.
 
-    `safer.writer` yields an in-memory stream that you can write
-    to, but which is only written to the original stream if the
-    context finishes without raising an exception.
+    Buffer output until successful close. Wrapping a stream cannot undo
+    earlier writes or truncation. Pass a path to defer replacement.
 
     Because the actual writing happens at the end, it's possible to block
     indefinitely when the context exits if the underlying socket, stream or
@@ -99,12 +98,9 @@ def writer(
         Bare callbacks may provide close(failed), called with True on
         abort or setup failure. Previews never take ownership.
 
-      temp_file: If `temp_file` is truthy, write to a disk file and use
-          os.replace() at the end, otherwise cache the writes in memory.
-
-          If `temp_file` is a string, use it as the name of the temporary
-          file, otherwise select one in the same directory as the target
-          file, or in the system tempfile for streams that aren't files.
+      temp_file: False buffers in memory. True uses disk and replays
+          chunks to existing streams. Named targets use replacement.
+          A string or Path reserves that unused scratch filename.
 
       chunk_size: Transfer size from the temporary file to the destination,
           measured in bytes for binary streams and characters for text streams.
@@ -278,12 +274,11 @@ def open(
       delete_failures: If false, any temporary files created are not deleted
         if there is an exception.
 
-      temp_file: If `temp_file` is truthy, write to a disk file and use
-         os.replace() at the end, otherwise cache the writes in memory.
-
-         If `temp_file` is a string, use it as the name of the temporary
-         file, otherwise select one in the same directory as the target
-         file, or in the system tempfile for streams that aren't files.
+      temp_file: False stages in memory until close. True stages on disk
+         beside the target. A string or Path selects an unused scratch
+         name on the same filesystem. Even memory writes need disk space
+         for the complete replacement at close. Exclusive creation (`x`)
+         requires memory buffering and hard link support.
 
       dry_run: True or a callable prevents publication to the target file.
          A callable receives the final buffered contents. make_parents still
@@ -307,18 +302,10 @@ def open(
     Append and update modes copy the target before writing, so they can
     overwrite concurrent changes.
 
-    It works as follows:
-
-    If a stream `fp` return from `safer.open()` is used as a context
-    manager and an exception is raised, the property `fp.safer_failed` is
-    set to `True`.
-
-    In the method `fp.close()`, if `fp.safer_failed` is *not* set, then the
-    cached results replace the original file, successfully completing the
-    write.
-
-    If `fp.safer_failed` is true, then if `delete_failures` is true, the
-    temporary file is deleted.
+    The default mode reads. Use `w` to replace a regular file. Text uses
+    the native default encoding unless specified. An escaping exception
+    aborts the context. To abort explicitly set `fp.safer_failed = True`
+    before close.
 
     In memory, append edits only the suffix. seek, tell, truncate and
     preview refer to that suffix. The original is copied at close.
@@ -326,10 +313,6 @@ def open(
     and preview refer to the full file and writes always go to its end.
     r+ starts from a snapshot at open. w+ starts empty.
 
-    Note that if the `temp_file` argument is set, `safer` uses an extra
-    temporary file which replaces the file only after the stream closes
-    without failing. This uses as much disk space as the old and new files put
-    together.
     """
     if not enabled:
         return builtins.open(
