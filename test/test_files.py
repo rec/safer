@@ -212,9 +212,14 @@ def test_exclusive_racing_creator_keeps_its_entry(
     if symlink:
         try:
             target.symlink_to(other)
-        except PermissionError:
+        except OSError as error:
             fp.safer_failed = True
             fp.close()
+            if (
+                not isinstance(error, PermissionError)
+                and getattr(error, 'winerror', None) != 1314
+            ):
+                raise
             pytest.skip('symlink creation unavailable')
     else:
         target.write_text('winner')
