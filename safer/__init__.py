@@ -244,8 +244,12 @@ def writer(
         return t.cast(t.TextIO | t.BinaryIO, closer.fp)
 
     except BaseException:
-        if close_on_exit:
-            getattr(stream, 'close', lambda: None)()
+        if close_callback:
+            close_callback(True)
+        elif close_on_exit and callable(stream):
+            close = getattr(stream, 'close', None)
+            if close:
+                close(True)
         raise
 
 

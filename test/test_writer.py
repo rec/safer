@@ -14,6 +14,21 @@ from . import helpers
 FILENAME = Path('one')
 
 
+@pytest.mark.parametrize('disk', [False, True])
+def test_inner_setup_failure_aborts_owned_file(tmp_path: Path, disk: bool) -> None:
+    target = tmp_path / 'target'
+    target.write_text('original')
+    scratch = tmp_path / 'occupied'
+    scratch.write_text('untouched')
+    with pytest.raises(FileExistsError):
+        with safer.open(target, 'w', temp_file=disk) as outer:
+            outer.write('header')
+            safer.closer(outer, temp_file=scratch)
+    assert outer.closed
+    assert target.read_text() == 'original'
+    assert scratch.read_text() == 'untouched'
+
+
 def test_memory_capture_failure_aborts_and_closes_owned_destination(monkeypatch):
     class Exhausted(io.StringIO):
         def getvalue(self):
