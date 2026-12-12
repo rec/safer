@@ -14,6 +14,28 @@ import safer
 FILENAME = Path('one')
 
 
+@pytest.mark.parametrize('disk', [False, True])
+@pytest.mark.parametrize('preview', [False, True])
+def test_append_edit_scope_and_snapshot(tmp_path, disk, preview):
+    target = tmp_path / 'target'
+    target.write_bytes(b'A')
+    values = []
+    with safer.open(
+        target, 'ab', temp_file=disk, dry_run=values.append if preview else False
+    ) as fp:
+        assert fp.tell() == int(disk)
+        fp.write(b'BZ')
+        fp.truncate(fp.tell() - 1)
+        fp.seek(0)
+        fp.write(b'C')
+        target.write_bytes(b'X')
+    if preview:
+        assert values == [b'ABC' if disk else b'C']
+        assert target.read_bytes() == b'X'
+    else:
+        assert target.read_bytes() == (b'ABC' if disk else b'XC')
+
+
 def test_interrupt_after_reservation_releases_descriptor(tmp_path, monkeypatch):
     native = os.fstat
     descriptors = []

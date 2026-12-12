@@ -323,9 +323,11 @@ def open(
     If `fp.safer_failed` is true, then if `delete_failures` is true, the
     temporary file is deleted.
 
-    If the `mode` argument contains either `'a'` (append), or `'+'`
-    (update), then the original file will be copied to the temporary file
-    before writing starts.
+    In memory, append edits only the suffix. seek, tell, truncate and
+    preview refer to that suffix. The original is copied at close.
+    On disk, append snapshots the whole file at open. Positions, truncate
+    and preview refer to the full file and writes always go to its end.
+    r+ starts from a snapshot at open. w+ starts empty.
 
     Note that if the `temp_file` argument is set, `safer` uses an extra
     temporary file which replaces the file only after the stream closes
