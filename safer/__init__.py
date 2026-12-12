@@ -526,7 +526,9 @@ def dump(
 
       dump:
         A function or module or the name of a function or module to dump data.
-        If `None`, default to `json.dump``.
+        If omitted, .yaml and .yml use YAML and .toml uses TOML
+        (case insensitive). All other names use JSON. Install the
+        corresponding serializer before using YAML or TOML.
 
       kwargs:
         Additional arguments to `dump`.
@@ -545,8 +547,12 @@ def dump(
 
     is_binary = _stream_is_binary(stream)
 
-    extension = Path(name).suffix[1:] if isinstance(name, (str, os.PathLike)) else ''
-    dump = _get_dumper(dump or extension)
+    if dump is None:
+        suffix = (
+            Path(name).suffix.lower() if isinstance(name, (str, os.PathLike)) else ''
+        )
+        dump = {'.yaml': 'yaml', '.yml': 'yaml', '.toml': 'toml'}.get(suffix, 'json')
+    dump = _get_dumper(dump)
 
     writer_stream = t.cast(
         t.TextIO | t.BinaryIO | Write | os.PathLike[str] | str | None, stream

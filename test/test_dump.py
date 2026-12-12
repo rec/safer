@@ -16,6 +16,30 @@ import safer
 from . import helpers
 
 
+@pytest.mark.parametrize('suffix', ['.txt', '.pickle', '.JSON'])
+def test_unknown_names_default_to_json(tmp_path: Path, suffix: str) -> None:
+    target = tmp_path / ('output' + suffix)
+    safer.dump([1], target)
+    assert target.read_bytes() == b'[1]'
+
+
+def test_explicit_serializer_precedes_case_insensitive_inference(
+    tmp_path: Path,
+) -> None:
+    class Explicit:
+        def __bool__(self) -> bool:
+            return False
+
+        def __call__(self, value, fp):
+            fp.write('explicit')
+
+    target = tmp_path / 'output.TOML'
+    safer.dump({'a': 1}, target)
+    assert toml.loads(target.read_text()) == {'a': 1}
+    safer.dump(None, target, dump=Explicit())
+    assert target.read_text() == 'explicit'
+
+
 @tdir
 def test_descriptor_named_stream_defaults_to_json():
     with Path('descriptor').open('wb') as owned:
