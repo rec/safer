@@ -60,6 +60,11 @@ recovery. The retained file holds the full buffered output, not just its unsent
 suffix, and its path is reported on stderr. No delivery acknowledgement or
 accepted-byte total is inferred from an exception.
 
+Let the context manager close the wrapper. Explicit `close()` commits
+immediately, even inside a context. A later exception cannot undo it.
+If you catch an error inside the block, set `fp.safer_failed = True`
+before exit to discard the output. Enter each wrapper only once.
+
 `safer` does not lock files or coordinate concurrent writers. Every file
 writer replaces the target when it closes successfully, so concurrent writers
 have last-successful-close-wins semantics. Append and update modes copy a

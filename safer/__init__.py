@@ -720,6 +720,13 @@ class _Closer:
 # Wrap an existing IO class so that it calls safer at the end
 @functools.lru_cache
 def _wrap_class(stream_cls):
+    def enter(self):
+        if self.safer_entered:
+            raise RuntimeError('Cannot re-enter a safer wrapper')
+        stream_cls.__enter__(self)
+        self.safer_entered = True
+        return self
+
     @functools.wraps(stream_cls.__exit__)
     def exit(self, *args):
         self.safer_failed = self.safer_failed or bool(args[0])
@@ -733,7 +740,13 @@ def _wrap_class(stream_cls):
         self.safer_failed = True
         self.close()
 
-    members = {'__exit__': exit, '__del__': finalize, 'close': close}
+    members = {
+        'safer_entered': False,
+        '__enter__': enter,
+        '__exit__': exit,
+        '__del__': finalize,
+        'close': close,
+    }
     return type('Safer' + stream_cls.__name__, (stream_cls,), members)
 
 

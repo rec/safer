@@ -14,6 +14,25 @@ import safer
 FILENAME = Path('one')
 
 
+@pytest.mark.parametrize('disk', [False, True])
+def test_nested_entry_aborts_but_explicit_close_commits(
+    tmp_path: Path, disk: bool
+) -> None:
+    target = tmp_path / 'target'
+    with pytest.raises(RuntimeError, match='re-enter'):
+        with safer.open(target, 'w', temp_file=disk) as fp:
+            fp.write('pending')
+            with fp:
+                pytest.fail('nested block entered')
+    assert not target.exists()
+    with pytest.raises(ValueError, match='late'):
+        with safer.open(target, 'w', temp_file=disk) as fp:
+            fp.write('committed')
+            fp.close()
+            raise ValueError('late')
+    assert target.read_text() == 'committed'
+
+
 @pytest.mark.parametrize('size', [0, 1, -1])
 def test_short_scratch_write_cannot_publish_prefix(tmp_path, monkeypatch, size):
     class FullDisk(io.FileIO):
