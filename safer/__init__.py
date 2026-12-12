@@ -137,8 +137,7 @@ def writer(
             t.TextIO | t.BinaryIO | Write, sys.stdout if stream is None else stream
         )
 
-    if not isinstance(temp_file, (bool, str, Path)):
-        raise TypeError('temp_file must be a bool, string, or Path')
+    _validate_scratch(temp_file)
 
     if type(chunk_size) is not int:
         raise TypeError('chunk_size must be a positive integer')
@@ -343,10 +342,11 @@ def open(
             name, mode, buffering, encoding, errors, newline, closefd, opener
         )
 
-    if not isinstance(temp_file, (bool, str, Path)):
-        raise TypeError('temp_file must be a bool, string, or Path')
+    _validate_scratch(temp_file)
 
     _validate_open_options(mode, buffering, encoding, errors, newline, opener)
+    if 'x' in mode and '+' in mode:
+        raise ValueError('x+ is unsupported for transactional writes')
     if not temp_file and '+' in mode:
         raise ValueError('+ mode requires a temp_file argument')
     if temp_file and 'x' in mode:
@@ -388,7 +388,7 @@ def open(
     if isinstance(temp_file, (str, Path)) and os.path.realpath(temp_file) == name:
         raise ValueError('temp_file must differ from the target path')
     parent = os.path.dirname(os.path.abspath(name))
-    if not os.path.exists(parent):
+    if not is_read and not os.path.exists(parent):
         if not make_parents:
             raise OSError('Directory does not exist')
         os.makedirs(parent, exist_ok=True)
@@ -561,6 +561,13 @@ def dump(
             encoded.finish()
             return result
         return dump(obj, fp, **kwargs)
+
+
+def _validate_scratch(temp_file: object) -> None:
+    if not isinstance(temp_file, (bool, str, Path)):
+        raise TypeError('temp_file must be a bool, string, or Path')
+    if temp_file == '':
+        raise ValueError('Empty scratch filename')
 
 
 def _validate_open_options(

@@ -3,6 +3,19 @@
 See the [README](https://github.com/rec/safer#readme) for maintained examples,
 publication guarantees, recovery behavior, and filesystem limitations.
 
+## Supported modes
+
+* `r` opens a native reader. Reads never create missing directories.
+* `w` and `a` allow memory or disk buffering.
+* `r+`, `w+` and `a+` require disk buffering.
+* `x` requires memory buffering and hard link support. Transactional
+  `x+` is unsupported.
+
+Add `b` for binary or `t` for text. Negative buffer sizes select the
+default. A size of one requests line buffering for text and default
+buffering for binary. Zero requires binary mode. Use `enabled=False`
+for native file semantics.
+
 ## Editing buffered output
 
 For portable writes use `write`, `writelines` and `flush`. Flushing only

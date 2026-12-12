@@ -14,6 +14,16 @@ import safer
 FILENAME = Path('one')
 
 
+@pytest.mark.parametrize(
+    'mode,scratch', [('r', False), ('r+', True), ('x+', False), ('x+', True), ('w', '')]
+)
+def test_invalid_or_missing_source_never_creates_parent(tmp_path, mode, scratch):
+    parent = tmp_path / 'missing'
+    with pytest.raises((ValueError, FileNotFoundError)):
+        safer.open(parent / 'target', mode, temp_file=scratch, make_parents=True)
+    assert not parent.exists()
+
+
 @pytest.mark.parametrize('disk', [False, True])
 def test_portable_binary_edit(tmp_path: Path, disk: bool) -> None:
     target = tmp_path / 'target'
