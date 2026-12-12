@@ -11,7 +11,6 @@ import codecs
 import contextlib
 import errno
 import functools
-import importlib
 import io
 import os
 import shutil
@@ -21,6 +20,8 @@ import sys
 import tempfile
 import typing as t
 from pathlib import Path
+
+from ._serialization import EncodedWriter, get_dumper
 
 __all__ = 'writer', 'open', 'closer', 'dump', 'printer'
 
@@ -42,11 +43,6 @@ class _SocketStream(t.Protocol):
 
 class _Closable(t.Protocol):
     def close(self) -> object: ...
-
-
-class _DumperModule(t.Protocol):
-    safe_dump: t.Callable[..., object]
-    dump: t.Callable[..., object]
 
 
 def writer(
@@ -228,7 +224,6 @@ def writer(
         if temp_file:
             closer = _FileStreamCloser(
                 write,
-                close_on_exit,
                 is_binary,
                 temp_file,
                 chunk_size,
@@ -239,7 +234,6 @@ def writer(
         else:
             closer = _MemoryStreamCloser(
                 write,
-                close_on_exit,
                 is_binary,
                 close_callback,
                 allow_none=allow_none,
@@ -354,13 +348,13 @@ def open(
     if temp_file and 'x' in mode:
         raise ValueError('x mode cannot safely use a temporary file')
 
-    is_copy = ('r' in mode and '+' in mode) or 'a' in mode
-    is_read = 'r' in mode and not is_copy
+    snapshot = ('r' in mode and '+' in mode) or 'a' in mode
+    is_read = 'r' in mode and not snapshot
     is_binary = 'b' in mode
     if opener is not None and not is_read:
         raise ValueError('opener is only supported for reads or enabled=False')
 
-    kwargs = dict(encoding=encoding, errors=errors, newline=newline, opener=opener)
+    kwargs = dict(encoding=encoding, errors=errors, newline=newline)
 
     if not closefd:
         raise ValueError('Cannot use closefd=False with file name')
@@ -415,7 +409,7 @@ def open(
         with contextlib.ExitStack() as cleanup:
             cleanup.callback(closer._cleanup_after_error)
             closer._reserve()
-            if is_copy:
+            if snapshot:
                 try:
                     source = builtins.open(name, 'rb', opener=_open_snapshot)
                 except FileNotFoundError:
@@ -452,7 +446,6 @@ def open(
 
     closer = _MemoryStreamCloser(
         len if callable(dry_run) or dry_run else publish,
-        False,
         is_binary,
         allow_none=True,
     )
@@ -560,7 +553,7 @@ def dump(
             Path(name).suffix.lower() if isinstance(name, (str, os.PathLike)) else ''
         )
         dump = {'.yaml': 'yaml', '.yml': 'yaml', '.toml': 'toml'}.get(suffix, 'json')
-    dump = _get_dumper(dump)
+    dump = get_dumper(dump)
 
     writer_stream = t.cast(
         t.TextIO | t.BinaryIO | Write | os.PathLike[str] | str | None, stream
@@ -572,7 +565,7 @@ def dump(
     )
     with t.cast(t.IO, destination) as fp:
         if is_binary:
-            encoded = _EncodedWriter(fp, encoding)
+            encoded = EncodedWriter(fp, encoding)
             result = dump(obj, encoded, **kwargs)
             encoded.finish()
             return result
@@ -633,23 +626,6 @@ def _validate_open_options(
     return encoding
 
 
-class _EncodedWriter:
-    def __init__(self, stream: t.IO, encoding: str) -> None:
-        self.stream = stream
-        self.encoder = codecs.getincrementalencoder(encoding)()
-
-    def write(self, value: str) -> int:
-        if not isinstance(value, str):
-            raise TypeError(
-                'safer.dump supports text serializers only: write() requires str'
-            )
-        t.cast(t.BinaryIO, self.stream).write(self.encoder.encode(value))
-        return len(value)
-
-    def finish(self) -> None:
-        self.stream.write(self.encoder.encode('', final=True))
-
-
 def _stream_is_binary(stream: object, requested: bool | None = None) -> bool:
     socket = callable(getattr(stream, 'send', None)) and callable(
         getattr(stream, 'recv', None)
@@ -668,28 +644,6 @@ def _stream_is_binary(stream: object, requested: bool | None = None) -> bool:
             raise ValueError('is_binary=False is inconsistent with a socket')
         raise ValueError('is_binary is inconsistent with the file stream')
     return detected
-
-
-def _get_dumper(dump: object) -> t.Callable[..., object]:
-    if isinstance(dump, str):
-        module_name = 'json' if not dump else 'yaml' if dump == 'yml' else dump
-
-        try:
-            dump = importlib.import_module(module_name)
-        except ModuleNotFoundError as error:
-            if '.' not in module_name or error.name != module_name:
-                raise
-            mod, name = module_name.rsplit('.', maxsplit=1)
-            dump = getattr(importlib.import_module(mod), name)
-
-    if callable(dump):
-        return dump
-
-    module = t.cast(_DumperModule, dump)
-    try:
-        return module.safe_dump
-    except AttributeError:
-        return module.dump
 
 
 @contextlib.contextmanager
@@ -912,7 +866,6 @@ class _FileCloser(_Closer):
         makers[-1] = self._wrap(makers[-1])
 
         new_mode = mode.replace('x', 'w').replace('t', '')
-        kwargs.pop('opener', None)
         with contextlib.ExitStack() as cleanup:
             raw = makers.pop(0)
             if 'a' in mode:
@@ -991,9 +944,8 @@ class _StreamCloser(_Closer):
 
     preview: Write | None = None
 
-    def __init__(self, write, close_on_exit, close_callback=None, allow_none=False):
+    def __init__(self, write, close_callback=None, allow_none=False):
         self.write = write
-        self.close_on_exit = close_on_exit
         self.close_callback = close_callback
         self.allow_none = allow_none
 
@@ -1041,10 +993,8 @@ class _StreamCloser(_Closer):
 class _MemoryStreamCloser(_StreamCloser):
     value: str | bytes | None = None
 
-    def __init__(
-        self, write, close_on_exit, is_binary, close_callback=None, allow_none=False
-    ):
-        super().__init__(write, close_on_exit, close_callback, allow_none)
+    def __init__(self, write, is_binary, close_callback=None, allow_none=False):
+        super().__init__(write, close_callback, allow_none)
         io_class = io.BytesIO if is_binary else io.StringIO
         fp = self._wrap(io_class)()
         assert fp == self.fp
@@ -1085,7 +1035,6 @@ class _FileStreamCloser(_StreamCloser, _FileCloser):
     def __init__(
         self,
         write,
-        close_on_exit,
         is_binary,
         temp_file,
         chunk_size,
@@ -1093,7 +1042,7 @@ class _FileStreamCloser(_StreamCloser, _FileCloser):
         close_callback=None,
         allow_none=False,
     ):
-        _StreamCloser.__init__(self, write, close_on_exit, close_callback, allow_none)
+        _StreamCloser.__init__(self, write, close_callback, allow_none)
         _FileCloser.__init__(self, temp_file, delete_failures)
 
         self.is_binary = is_binary
