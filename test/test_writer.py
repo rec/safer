@@ -16,6 +16,21 @@ from . import helpers
 FILENAME = Path('one')
 
 
+@pytest.mark.parametrize('disk', [False, True])
+def test_replay_recovers_from_one_short_write(disk: bool) -> None:
+    parts = []
+
+    def accept(value: str) -> int:
+        parts.append(value if parts else value[:1])
+        return len(parts[-1])
+
+    payload = 'abcd' * 4096
+    with safer.writer(accept, temp_file=disk) as fp:
+        fp.write(payload)
+    assert ''.join(parts) == payload
+    assert len(parts) <= 16
+
+
 @pytest.mark.parametrize('delete', [False, True])
 def test_owned_close_failure_respects_recovery(tmp_path: Path, delete: bool) -> None:
     class Sink(io.StringIO):

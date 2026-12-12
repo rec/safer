@@ -984,7 +984,7 @@ class _StreamCloser(_Closer):
             if written <= 0:
                 raise BlockingIOError('The destination made no write progress')
             offset += written
-            window = written
+            window = written * 2 if written == len(block) else written
 
 
 class _MemoryStreamCloser(_StreamCloser):
