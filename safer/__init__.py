@@ -370,90 +370,47 @@ def open(
             raise OSError('Directory does not exist')
         os.makedirs(parent, exist_ok=True)
 
-    def simple_open():
+    if is_read:
         return builtins.open(
-            name,
-            mode,
-            buffering,
-            encoding=encoding,
-            errors=errors,
-            newline=newline,
-            opener=opener,
+            name, mode, buffering, encoding, errors, newline, closefd, opener
         )
 
-    def simple_write(value: str | bytes) -> None:
-        with open(
+    def stage() -> t.IO:
+        if 'r' in mode and not os.path.exists(name):
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
+        closer = _FileRenameCloser(
             name,
-            mode.replace('x', 'w'),
-            buffering,
-            temp_file=True,
-            delete_failures=delete_failures,
-            encoding=encoding,
-            errors=errors,
-            newline=newline,
-            opener=opener,
-        ) as fp:
-            t.cast(
-                _FileRenameCloser, t.cast(_SafeStream, fp).safer_closer
-            ).exclusive = 'x' in mode
-            fp.write(value)
+            temp_file or True,
+            delete_failures,
+            parent,
+            dry_run,
+            is_binary,
+            encoding,
+            errors,
+            exclusive='x' in mode,
+        )
+        with contextlib.ExitStack() as cleanup:
+            cleanup.callback(closer._failure)
+            if is_copy and os.path.exists(name):
+                shutil.copy2(name, closer.temp_file)
+            if callable(dry_run) and not is_binary:
+                kwargs['newline'] = ''
+            size = io.DEFAULT_BUFFER_SIZE if buffering == -1 else buffering
+            staged = closer._make_stream(size, mode, **kwargs)
+            cleanup.pop_all()
+            return staged
 
-    if is_read:
-        return simple_open()
+    if temp_file:
+        return stage()
 
-    if not temp_file:
-        if '+' in mode:
-            raise ValueError('+ mode requires a temp_file argument')
+    def publish(value: str | bytes) -> None:
+        with stage() as staged:
+            staged.write(value)
 
-        if callable(dry_run):
-            write = dry_run
-        else:
-            write = len if dry_run else simple_write
-
-        fp = _MemoryStreamCloser(write, True, is_binary, allow_none=True).fp
-        fp.mode = mode
-        return t.cast(t.IO, fp)
-
-    if is_binary:
-        if 't' in mode:
-            raise ValueError("can't have text and binary mode at once")
-        if newline:
-            raise ValueError("binary mode doesn't take a newline argument")
-        if encoding:
-            raise ValueError("binary mode doesn't take an encoding argument")
-        if errors:
-            raise ValueError("binary mode doesn't take an errors argument")
-
-    if 'x' in mode:
-        raise ValueError('x mode cannot safely use a temporary file')
-
-    if buffering == -1:
-        buffering = io.DEFAULT_BUFFER_SIZE
-
-    if 'r' in mode and not os.path.exists(name):
-        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
-
-    closer = _FileRenameCloser(
-        name,
-        temp_file,
-        delete_failures,
-        parent,
-        dry_run,
-        is_binary,
-        encoding,
-        errors,
-    )
-
-    if callable(dry_run) and not is_binary:
-        kwargs['newline'] = ''
-
-    with contextlib.ExitStack() as cleanup:
-        cleanup.callback(closer._failure)
-        if is_copy and os.path.exists(name):
-            shutil.copy2(name, closer.temp_file)
-        fp = closer._make_stream(buffering, mode, **kwargs)
-        cleanup.pop_all()
-        return fp
+    write = dry_run if callable(dry_run) else len if dry_run else publish
+    fp = _MemoryStreamCloser(write, True, is_binary, allow_none=True).fp
+    fp.mode = mode
+    return t.cast(t.IO, fp)
 
 
 def closer(
@@ -783,8 +740,6 @@ class _FileCloser(_Closer):
 
 
 class _FileRenameCloser(_FileCloser):
-    exclusive: bool = False
-
     def __init__(
         self,
         target_file,
@@ -795,7 +750,10 @@ class _FileRenameCloser(_FileCloser):
         is_binary,
         encoding,
         errors,
+        *,
+        exclusive: bool,
     ):
+        self.exclusive = exclusive
         self.target_file = target_file
         self.dry_run = dry_run
         self.is_binary = is_binary

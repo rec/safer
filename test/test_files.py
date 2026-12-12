@@ -14,6 +14,29 @@ import safer
 FILENAME = Path('one')
 
 
+@pytest.mark.parametrize('symlink', [True, False])
+def test_exclusive_racing_creator_keeps_its_entry(
+    tmp_path: Path, symlink: bool
+) -> None:
+    target = tmp_path / 'target'
+    other = tmp_path / 'other'
+    fp = safer.open(target, 'x')
+    fp.write('pending')
+    if symlink:
+        try:
+            target.symlink_to(other)
+        except PermissionError:
+            fp.safer_failed = True
+            fp.close()
+            pytest.skip('symlink creation unavailable')
+    else:
+        target.write_text('winner')
+    with pytest.raises(FileExistsError):
+        fp.close()
+    assert not other.exists()
+    assert target.is_symlink() if symlink else target.read_text() == 'winner'
+
+
 @pytest.mark.parametrize('abort', [False, True])
 @pytest.mark.parametrize('stream', [False, True])
 def test_scratch_survives_directory_change(
