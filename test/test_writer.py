@@ -17,6 +17,22 @@ from . import helpers
 FILENAME = Path('one')
 
 
+@pytest.mark.parametrize('disk', [False, True])
+@pytest.mark.parametrize('payload', ['', 'abcd'])
+def test_preview_once_ignores_return_value(tmp_path, disk, payload):
+    seen = []
+
+    def observe(value: str) -> int:
+        seen.append(value)
+        return 0
+
+    with safer.writer(len, temp_file=disk, chunk_size=2, dry_run=observe) as fp:
+        fp.write(payload)
+    with safer.open(tmp_path / 'target', 'w', temp_file=disk, dry_run=observe) as fp:
+        fp.write(payload)
+    assert seen == [payload, payload]
+
+
 def test_stream_validation_before_delivery() -> None:
     class Sink(io.StringIO):
         mode = 42

@@ -188,8 +188,9 @@ def writer(
 
     try:
         is_binary = _stream_is_binary(stream, is_binary)
-        if callable(dry_run):
-            write, dry_run = dry_run, True
+        preview = dry_run if callable(dry_run) else None
+        if preview is not None:
+            write, dry_run = len, True
 
         elif dry_run:
             write = len
@@ -245,6 +246,7 @@ def writer(
                 allow_none=allow_none,
             )
 
+        closer.preview = preview
         if callable(send) and callable(getattr(stream, 'recv', None)):
             t.cast(_SocketStream, closer.fp).send = t.cast(
                 Write, t.cast(t.IO, closer.fp).write
@@ -446,8 +448,15 @@ def open(
             else:
                 staged.write(value)
 
-    write = dry_run if callable(dry_run) else len if dry_run else publish
-    fp = _MemoryStreamCloser(write, False, is_binary, allow_none=True).fp
+    closer = _MemoryStreamCloser(
+        len if callable(dry_run) or dry_run else publish,
+        False,
+        is_binary,
+        allow_none=True,
+    )
+    if callable(dry_run):
+        closer.preview = dry_run
+    fp = closer.fp
     fp.mode = mode
     return t.cast(t.IO, fp)
 
@@ -946,6 +955,8 @@ class _FileRenameCloser(_FileCloser):
 class _StreamCloser(_Closer):
     """Own destination delivery and optional closure, not scratch storage."""
 
+    preview: Write | None = None
+
     def __init__(self, write, close_on_exit, close_callback=None, allow_none=False):
         self.write = write
         self.close_on_exit = close_on_exit
@@ -1024,7 +1035,10 @@ class _MemoryStreamCloser(_StreamCloser):
 
     def _success(self) -> None:
         assert self.value is not None
-        self._write_on_success(self.value)
+        if self.preview is not None:
+            self.preview(self.value)
+        else:
+            self._write_on_success(self.value)
 
 
 class _FileStreamCloser(_StreamCloser, _FileCloser):
@@ -1081,6 +1095,9 @@ class _FileStreamCloser(_StreamCloser, _FileCloser):
             encoding=None if self.is_binary else 'utf-8',
             newline=None if self.is_binary else '',
         ) as fp:
+            if self.preview is not None:
+                self.preview(fp.read())
+                return
             while True:
                 data = fp.read(self.chunk_size)
                 if not data:
