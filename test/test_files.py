@@ -14,6 +14,24 @@ import safer
 FILENAME = Path('one')
 
 
+def test_interrupt_after_reservation_releases_descriptor(tmp_path, monkeypatch):
+    native = os.fstat
+    descriptors = []
+
+    def interrupt_once(fd):
+        if not descriptors:
+            descriptors.append(fd)
+            raise KeyboardInterrupt
+        return native(fd)
+
+    monkeypatch.setattr(os, 'fstat', interrupt_once)
+    with pytest.raises(KeyboardInterrupt):
+        safer.open(tmp_path / 'target', 'w', temp_file=True)
+    with pytest.raises(OSError):
+        native(descriptors[0])
+    assert list(tmp_path.iterdir()) == []
+
+
 @pytest.mark.skipif(os.name == 'nt', reason='requires renaming an open file')
 @pytest.mark.parametrize('stream', [False, True])
 def test_replaced_scratch_is_never_used(tmp_path: Path, stream: bool) -> None:

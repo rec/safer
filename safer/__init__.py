@@ -401,6 +401,7 @@ def open(
         )
         with contextlib.ExitStack() as cleanup:
             cleanup.callback(closer._cleanup_after_error)
+            closer._reserve()
             if is_copy:
                 try:
                     source = builtins.open(name, 'rb', opener=_open_snapshot)
@@ -713,11 +714,16 @@ class _Closer:
             self.fp = fp
             fp.safer_closer = self
             fp.safer_failed = True
-            with contextlib.ExitStack() as cleanup:
-                cleanup.callback(setattr, self, 'closed', True)
+            try:
                 stream_cls.__init__(fp, *args, **kwargs)
-                fp.safer_failed = False
-                cleanup.pop_all()
+            except BaseException:
+                self.closed = True
+                try:
+                    stream_cls.close(fp)
+                except BaseException as error:
+                    _diagnose('safer cleanup failed:', error)
+                raise
+            fp.safer_failed = False
             return fp
 
         return wrapped
@@ -773,24 +779,27 @@ class _FileCloser(_Closer):
     """Own scratch allocation and cleanup; subclasses decide publication."""
 
     def __init__(self, temp_file, delete_failures, parent=None):
-        if temp_file is True:
-            fd, temp_file = tempfile.mkstemp(dir=parent)
+        self.temp_file = temp_file
+        self.delete_failures = delete_failures
+        self.parent = parent
+        self.fd = -1
+        self.identity = None
+
+    def _reserve(self) -> None:
+        if self.temp_file is True:
+            self.fd, self.temp_file = tempfile.mkstemp(dir=self.parent)
         else:
-            path = Path(temp_file)
-            temp_file = path.parent.resolve() / path.name
-            fd = os.open(
-                temp_file,
+            path = Path(self.temp_file)
+            self.temp_file = path.parent.resolve() / path.name
+            self.fd = os.open(
+                self.temp_file,
                 os.O_CREAT | os.O_EXCL | os.O_RDWR | getattr(os, 'O_BINARY', 0),
                 0o600,
             )
-        self.fd = fd
-        self.identity = os.fstat(fd)
-
-        self.temp_file = temp_file
-        self.delete_failures = delete_failures
+        self.identity = os.fstat(self.fd)
 
     def _check_identity(self, info: os.stat_result) -> None:
-        if not os.path.samestat(self.identity, info):
+        if self.identity is None or not os.path.samestat(self.identity, info):
             raise OSError('Scratch file changed', self.temp_file)
 
     def _checked_open(self, name: str, flags: int) -> int:
@@ -803,9 +812,15 @@ class _FileCloser(_Closer):
         return fd
 
     def _failure(self) -> None:
+        if self.fd < 0 and self.identity is None:
+            return
         if self.fd >= 0:
             fd, self.fd = self.fd, -1
-            os.close(fd)
+            try:
+                if self.identity is None:
+                    self.identity = os.fstat(fd)
+            finally:
+                os.close(fd)
         try:
             self._check_identity(os.lstat(self.temp_file))
         except FileNotFoundError:
@@ -1027,6 +1042,7 @@ class _FileStreamCloser(_StreamCloser, _FileCloser):
 
         with contextlib.ExitStack() as cleanup:
             cleanup.callback(self._cleanup_after_error)
+            self._reserve()
             kwargs = {} if is_binary else dict(encoding='utf-8', newline='')
             self.fp = self._make_stream(io.DEFAULT_BUFFER_SIZE, mode, **kwargs)
             cleanup.pop_all()
