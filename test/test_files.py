@@ -663,12 +663,17 @@ class TestSaferFiles(unittest.TestCase):
         fp.close()
         assert FILENAME.read_text() == 'hello'
 
-    def test_unique_temporary_files(self):
-        first = safer.open(FILENAME, 'w', temp_file=True)
-        second = safer.open(FILENAME, 'w', temp_file=True)
-        assert first.safer_closer.temp_file != second.safer_closer.temp_file
-        first.close()
-        second.close()
+    def test_last_publication_wins_and_removes_sibling_files(self):
+        target = Path('new/output')
+        with safer.open(target, 'w', temp_file=True, make_parents=True) as outer:
+            outer.write('last')
+            with safer.open(target, 'wb', temp_file=True) as inner:
+                inner.write(b'first')
+                assert not target.exists()
+                assert len(list(target.parent.iterdir())) == 2
+            assert target.read_bytes() == b'first'
+        assert target.read_bytes() == b'last'
+        assert list(target.parent.iterdir()) == [target]
 
     def test_dry_run_uses_requested_encoding(self):
         results = []
