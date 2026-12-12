@@ -736,6 +736,8 @@ class _FileCloser(_Closer):
         if temp_file is True:
             fd, temp_file = tempfile.mkstemp(dir=parent)
         else:
+            path = Path(temp_file)
+            temp_file = path.parent.resolve() / path.name
             fd = os.open(temp_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
         os.close(fd)
 

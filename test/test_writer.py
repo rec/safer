@@ -390,7 +390,7 @@ def test_cleanup_failure_preserves_delivery_error(monkeypatch, capsys):
     with pytest.raises(OSError, match='delivery failed'):
         with fp:
             fp.write('payload')
-    assert calls == [Path('scratch')]
+    assert calls == [Path.cwd() / 'scratch']
     assert capsys.readouterr().err == 'safer cleanup failed: cleanup denied\n'
 
 

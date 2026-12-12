@@ -14,6 +14,29 @@ import safer
 FILENAME = Path('one')
 
 
+@pytest.mark.parametrize('abort', [False, True])
+@pytest.mark.parametrize('stream', [False, True])
+def test_scratch_survives_directory_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, abort: bool, stream: bool
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    other = tmp_path / 'other'
+    other.mkdir()
+    sentinel = other / 'scratch'
+    sentinel.write_text('unrelated')
+    target = tmp_path / 'target'
+    target.write_text('original')
+    output = io.StringIO()
+    with safer.writer(output if stream else target, temp_file='scratch') as fp:
+        fp.write('pending')
+        monkeypatch.chdir(other)
+        fp.safer_failed = abort
+    assert sentinel.read_text() == 'unrelated'
+    assert not (tmp_path / 'scratch').exists()
+    assert target.read_text() == ('original' if abort or stream else 'pending')
+    assert output.getvalue() == ('pending' if stream and not abort else '')
+
+
 @pytest.mark.parametrize('temp_file', [False, True])
 @pytest.mark.parametrize('operation', ['copymode', 'replace'])
 @tdir
