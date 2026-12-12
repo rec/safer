@@ -65,6 +65,10 @@ immediately, even inside a context. A later exception cannot undo it.
 If you catch an error inside the block, set `fp.safer_failed = True`
 before exit to discard the output. Enter each wrapper only once.
 
+Give each wrapper a single owner. Finish all writes before closing it.
+Do not share it between threads or call back into it during delivery.
+A second close does not wait for the first one to finish.
+
 `safer` does not lock files or coordinate concurrent writers. Every file
 writer replaces the target when it closes successfully, so concurrent writers
 have last-successful-close-wins semantics. Append and update modes copy a
