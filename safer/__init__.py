@@ -296,7 +296,9 @@ def open(
          A callable receives the final buffered contents. make_parents still
          creates directories, and disk buffering still writes scratch data.
          IO options are validated, but a preview does not check target write
-         permissions, replacement success, or whether its text is encodable.
+         permissions or replacement success. Memory previews show logical
+         input. Disk previews decode the staged bytes without translating
+         newlines, so encoding and error handling apply.
 
       enabled:
          If `enabled` is falsey, safer is entirely bypassed, and
@@ -424,8 +426,6 @@ def open(
                     ):
                         shutil.copyfileobj(source, output)
                     os.lseek(closer.fd, 0, os.SEEK_SET)
-            if callable(dry_run) and not is_binary:
-                kwargs['newline'] = ''
             size = buffering
             if size < 0 or (is_binary and size == 1):
                 size = io.DEFAULT_BUFFER_SIZE

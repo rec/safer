@@ -643,17 +643,45 @@ class TestSaferFiles(unittest.TestCase):
             fp.write('é')
         assert results == ['é']
 
-    def test_dry_run_matches_memory_contents(self):
+    def test_disk_preview_preserves_staged_newlines(self):
         results = []
         with safer.open(
             FILENAME,
             'w',
-            newline=None,
+            newline='',
             dry_run=results.append,
             temp_file=True,
         ) as fp:
             fp.write('one\r\ntwo')
         assert results == ['one\r\ntwo']
+
+    def test_disk_preview_applies_encoding_and_newline_policy(self):
+        results = []
+        with safer.open(
+            FILENAME,
+            'w',
+            encoding='ascii',
+            errors='replace',
+            newline='\r\n',
+            dry_run=results.append,
+            temp_file=True,
+        ) as fp:
+            fp.write('é\n')
+        assert results == ['?\r\n']
+        FILENAME.write_bytes(b'a\r\nb')
+        with safer.open(
+            FILENAME,
+            'r+',
+            encoding='ascii',
+            newline=None,
+            dry_run=results.append,
+            temp_file=True,
+        ) as fp:
+            assert fp.readline() == 'a\n'
+            fp.seek(fp.tell())
+            fp.write('c')
+        assert results[-1] == 'a\r\nc'
+        assert FILENAME.read_bytes() == b'a\r\nb'
 
     def test_temp_file1(self):
         temp_file = FILENAME.with_suffix('.temp_file')

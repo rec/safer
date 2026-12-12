@@ -102,8 +102,10 @@ actually overwriting the target file.
 A dry-run prevents target publication, not all filesystem activity:
 `make_parents=True` creates directories and disk buffering writes scratch files.
 Modes, codecs, and IO options are checked before allocation. A preview does not
-prove target permissions, replacement success, or text encodability. A text
-callback receives logical text, before destination encoding/newline translation.
+prove target permissions or replacement success. Memory previews show
+logical input before encoding. Disk previews of named files show the
+decoded staged contents, including newline conversion and lossy encoding.
+Strict encoding errors can still abort a disk preview.
 
 A callable dry-run receives the final complete buffered value. Disk buffering
 keeps writes on disk until that value is read for the callback; receiving the
