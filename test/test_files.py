@@ -14,6 +14,20 @@ import safer
 FILENAME = Path('one')
 
 
+@pytest.mark.parametrize('disk', [False, True])
+@pytest.mark.parametrize('invalid', ['report/', 'report/.', 'missing/../report'])
+def test_invalid_path_cannot_replace_file(
+    tmp_path: Path, disk: bool, invalid: str
+) -> None:
+    target = tmp_path / 'report'
+    target.write_text('original')
+    with pytest.raises(OSError):
+        with safer.open(os.path.join(tmp_path, invalid), 'w', temp_file=disk) as fp:
+            fp.write('bad')
+    assert target.read_text() == 'original'
+    assert list(tmp_path.iterdir()) == [target]
+
+
 @pytest.mark.parametrize('symlink', [True, False])
 def test_exclusive_racing_creator_keeps_its_entry(
     tmp_path: Path, symlink: bool

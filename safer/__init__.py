@@ -359,6 +359,12 @@ def open(
     if not isinstance(name, str):
         raise TypeError(f'`name` must be text, not {type(name).__name__}')
 
+    if not is_read:
+        parent_name, leaf = os.path.split(name)
+        if leaf in ('', '.', '..'):
+            raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), name)
+        if '..' in Path(parent_name).parts:
+            os.path.realpath(parent_name, strict=True)
     if 'x' in mode and not temp_file and os.path.lexists(name):
         raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), name)
     name = os.path.realpath(name)
