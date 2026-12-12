@@ -752,6 +752,10 @@ def _wrap_class(stream_cls):
 
     @functools.wraps(stream_cls.close)
     def close(self):
+        if self.safer_closer.closed:
+            if isinstance(self, io.BytesIO) and not self.closed:
+                stream_cls.close(self)
+            return
         self.safer_closer.close(stream_cls.close)
 
     def finalize(self):

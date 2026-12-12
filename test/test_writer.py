@@ -14,6 +14,18 @@ from . import helpers
 FILENAME = Path('one')
 
 
+def test_native_close_can_retry_after_releasing_buffer() -> None:
+    target = io.BytesIO()
+    fp = safer.writer(target)
+    fp.write(b'pending')
+    with fp.getbuffer(), pytest.raises(BufferError):
+        fp.close()
+    assert not fp.closed
+    fp.close()
+    assert fp.closed
+    assert target.getvalue() == b''
+
+
 def test_body_interrupt_survives_cleanup_and_stderr_failure(tmp_path, monkeypatch):
     def denied(path, **kwargs):
         raise PermissionError('cannot delete')
