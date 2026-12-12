@@ -164,7 +164,7 @@ def writer(
     if close_on_exit and stream in (sys.stdout, sys.stderr):
         raise ValueError('You cannot close stdout or stderr')
 
-    if dry_run:
+    if callable(dry_run) or dry_run:
         close_on_exit = False
 
     is_binary = _stream_is_binary(stream, is_binary)

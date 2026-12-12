@@ -346,6 +346,11 @@ def test_dry_run_creates_requested_parents_but_not_target(temp_file):
     ) as fp:
         fp.write('preview')
     assert preview.values == ['preview']
+    destination = io.StringIO()
+    with safer.closer(destination, dry_run=preview, temp_file=temp_file) as fp:
+        fp.write('stream')
+    assert preview.values == ['preview', 'stream']
+    assert destination.getvalue() == ''
     assert Path('missing').is_dir()
     assert list(Path('missing').iterdir()) == []
 
