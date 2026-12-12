@@ -15,6 +15,19 @@ FILENAME = Path('one')
 
 
 @pytest.mark.parametrize('disk', [False, True])
+def test_portable_binary_edit(tmp_path: Path, disk: bool) -> None:
+    target = tmp_path / 'target'
+    with safer.open(target, 'wb', temp_file=disk) as fp:
+        fp.writelines([b'ab', b'cd'])
+        fp.seek(1)
+        fp.write(b'X')
+        fp.truncate(3)
+        fp.flush()
+        assert not target.exists()
+    assert target.read_bytes() == b'aXc'
+
+
+@pytest.mark.parametrize('disk', [False, True])
 @pytest.mark.parametrize('preview', [False, True])
 def test_append_edit_scope_and_snapshot(tmp_path, disk, preview):
     target = tmp_path / 'target'
