@@ -836,11 +836,12 @@ class _StreamCloser(_Closer):
     def close(self, parent_close):
         if self.closed:
             return
+        delivered = False
         try:
             super().close(parent_close)
+            delivered = True
         finally:
-            delivery_error = sys.exc_info()[0]
-            if delivery_error is not None:
+            if not delivered:
                 self.fp.safer_failed = True
             if self.close_on_exit:
                 try:
@@ -851,7 +852,7 @@ class _StreamCloser(_Closer):
                         if closer:
                             closer(self.fp.safer_failed)
                 except BaseException:
-                    if delivery_error is None:
+                    if delivered:
                         raise
                     traceback.print_exc()
 

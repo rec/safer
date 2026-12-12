@@ -15,6 +15,26 @@ FILENAME = Path('one')
 
 
 @pytest.mark.parametrize('disk', [False, True])
+def test_fallback_inside_exception_handler(tmp_path: Path, disk: bool) -> None:
+    target = tmp_path / 'target'
+
+    class BrokenClose(io.StringIO):
+        def close(self) -> None:
+            super().close()
+            raise OSError('flush failed')
+
+    try:
+        raise ValueError('handled')
+    except ValueError:
+        with safer.closer(safer.open(target, 'w'), temp_file=disk) as fp:
+            fp.write('fallback')
+        assert target.read_text() == 'fallback'
+        with pytest.raises(OSError, match='flush failed'):
+            with safer.closer(BrokenClose(), temp_file=disk) as fp:
+                fp.write('fallback')
+
+
+@pytest.mark.parametrize('disk', [False, True])
 def test_inner_setup_failure_aborts_owned_file(tmp_path: Path, disk: bool) -> None:
     target = tmp_path / 'target'
     target.write_text('original')
