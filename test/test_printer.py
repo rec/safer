@@ -1,4 +1,4 @@
-import functools
+import io
 from pathlib import Path
 from unittest import TestCase
 
@@ -6,13 +6,19 @@ import tdir
 
 import safer
 
-topen = functools.partial(safer.open, temp_file=True)
-copen = functools.partial(safer.open, mode='w')
-
 
 @tdir
 class TestPrinter(TestCase):
     filename = Path('test.txt')
+
+    def test_printer_rejects_redirection(self) -> None:
+        self.filename.write_text('original')
+        other = io.StringIO()
+        with self.assertRaises(TypeError):
+            with safer.printer(self.filename) as emit:
+                emit('escaped', file=other)
+        assert other.getvalue() == ''
+        assert self.filename.read_text() == 'original'
 
     def test_printer(self):
         with safer.printer(self.filename) as print:

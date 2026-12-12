@@ -711,7 +711,16 @@ def printer(
         raise ValueError('Cannot print to a file open in binary mode')
 
     with open(name, mode, *args, **kwargs) as fp:
-        yield functools.partial(print, file=fp)
+
+        def emit(
+            *values: object,
+            sep: str | None = ' ',
+            end: str | None = '\n',
+            flush: bool = False,
+        ) -> None:
+            print(*values, sep=sep, end=end, flush=flush, file=fp)
+
+        yield emit
 
 
 class _Closer:
