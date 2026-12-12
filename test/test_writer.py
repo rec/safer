@@ -1,7 +1,9 @@
+import gc
 import io
 import os
 import sys
 import unittest
+import weakref
 from pathlib import Path
 
 import pytest
@@ -12,6 +14,30 @@ import safer
 from . import helpers
 
 FILENAME = Path('one')
+
+
+@pytest.mark.parametrize('disk', [False, True])
+def test_closed_wrapper_releases_destination(disk: bool) -> None:
+    destination = io.StringIO()
+    ref = weakref.ref(destination)
+    with safer.closer(destination, temp_file=disk) as fp:
+        fp.write('complete')
+    del destination
+    gc.collect()
+    assert ref() is None
+    assert fp.closed
+
+
+def test_abandoned_disk_socket_discards_output(tmp_path: Path) -> None:
+    sock = helpers.socket()
+    scratch = tmp_path / 'scratch'
+    fp = safer.closer(sock, temp_file=scratch)
+    fp.write(b'pending')
+    del fp
+    gc.collect()
+    assert sock.closed
+    assert sock.items == []
+    assert not scratch.exists()
 
 
 def test_native_close_can_retry_after_releasing_buffer() -> None:
