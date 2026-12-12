@@ -140,32 +140,24 @@ writes the data to a temporary file on disk, which is moved over using
 although replacement can fail while another process holds the target open.
 
 
-### Example: `safer.writer()`
+### Sending a response
 
-`safer.writer()` wraps an existing stream - a writer, socket, or callback -
-in a temporary stream which is only copied to the target stream at close(), and
-only if no exception was raised.
+Use a stream socket with a timeout. Catch generation errors inside the
+block and discard the buffered response before sending an alternative.
 
-Suppose `sock = socket.socket(*args)`.
+    def reply(sock, build_response):
+        sock.settimeout(5)
+        with safer.writer(sock) as output:
+            try:
+                build_response(output)
+            except ValueError:
+                output.safer_failed = True
+        if output.safer_failed:
+            sock.sendall(b"invalid request\n")
 
-The old, dangerous way goes like this.
-
-    try:
-        write_header(sock)
-        write_body(sock)   # Exception is thrown here
-        write_footer(sock)
-     except Exception:
-        write_error(sock)  # Oops, the header was already written
-
-With `safer`, no write is attempted when the body raises:
-
-    try:
-        with safer.writer(sock) as s:
-            write_header(s)
-            write_body(s)  # Exception is thrown here
-            write_footer(s)
-     except Exception:
-        write_error(sock)  # No write was attempted by safer
+A delivery failure escapes the block and skips the alternative response.
+The peer may have received a prefix. Close the connection or follow your
+protocol's recovery rules before attempting another message.
 
 ### Example: `safer.open()` and json
 
