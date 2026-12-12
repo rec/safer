@@ -370,7 +370,8 @@ def open(
         raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), name)
     name = os.path.realpath(name)
     if not is_read and 'x' not in mode:
-        _regular_target(name)
+        if not _regular_target(name) and 'r' in mode:
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
     if isinstance(temp_file, (str, Path)) and os.path.realpath(temp_file) == name:
         raise ValueError('temp_file must differ from the target path')
     parent = os.path.dirname(os.path.abspath(name))
@@ -385,8 +386,6 @@ def open(
         )
 
     def stage() -> t.IO:
-        if 'r' in mode and not os.path.exists(name):
-            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
         closer = _FileRenameCloser(
             name,
             temp_file or True,
@@ -400,8 +399,15 @@ def open(
         )
         with contextlib.ExitStack() as cleanup:
             cleanup.callback(closer._failure)
-            if is_copy and _regular_target(name):
-                shutil.copy2(name, closer.temp_file)
+            if is_copy:
+                try:
+                    source = builtins.open(name, 'rb', opener=_open_snapshot)
+                except FileNotFoundError:
+                    if 'a' not in mode:
+                        raise
+                else:
+                    with source, builtins.open(closer.temp_file, 'wb') as output:
+                        shutil.copyfileobj(source, output)
             if callable(dry_run) and not is_binary:
                 kwargs['newline'] = ''
             size = io.DEFAULT_BUFFER_SIZE if buffering == -1 else buffering
@@ -420,6 +426,18 @@ def open(
     fp = _MemoryStreamCloser(write, True, is_binary, allow_none=True).fp
     fp.mode = mode
     return t.cast(t.IO, fp)
+
+
+def _open_snapshot(name: str, flags: int) -> int:
+    flags |= getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_NOFOLLOW', 0)
+    fd = os.open(name, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, 'Expected a regular file', name)
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
 
 
 def _regular_target(name: str) -> bool:

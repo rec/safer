@@ -353,12 +353,32 @@ def test_failed_snapshot_copy_removes_scratch(monkeypatch):
     FILENAME.write_text('original')
 
     def fail(source, target):
-        Path(target).write_text('partial')
+        target.write(b'partial')
         raise OSError('disk full')
 
-    monkeypatch.setattr(shutil, 'copy2', fail)
+    monkeypatch.setattr(shutil, 'copyfileobj', fail)
     with pytest.raises(OSError, match='disk full'):
         safer.open(FILENAME, 'a', temp_file=True)
+    assert FILENAME.read_text() == 'original'
+    assert list(Path('.').iterdir()) == [FILENAME]
+
+
+@tdir
+@pytest.mark.parametrize(
+    'mode,error', [('r+', FileNotFoundError), ('a', PermissionError)]
+)
+def test_snapshot_open_error_aborts_edit(monkeypatch, mode, error):
+    FILENAME.write_text('original')
+    native = os.open
+
+    def fail_source(path, flags, *args, **kwargs):
+        if Path(path) == FILENAME.resolve():
+            raise error('snapshot unavailable')
+        return native(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, 'open', fail_source)
+    with pytest.raises(error, match='snapshot unavailable'):
+        safer.open(FILENAME, mode, temp_file=True)
     assert FILENAME.read_text() == 'original'
     assert list(Path('.').iterdir()) == [FILENAME]
 
