@@ -56,8 +56,24 @@ class SafeSocketIO(SafeIO[bytes], Protocol):
 
 @overload
 def writer(
-    stream: str | os.PathLike[str],
+    stream: None = ...,
     is_binary: bool | None = ...,
+    *,
+    enabled: Literal[False],
+    **options: object,
+) -> _IO[str]: ...
+@overload
+def writer(
+    stream: str | os.PathLike[str],
+    is_binary: Literal[True],
+    *,
+    enabled: Literal[False],
+    **options: object,
+) -> _IO[bytes]: ...
+@overload
+def writer(
+    stream: str | os.PathLike[str],
+    is_binary: Literal[False] | None = ...,
     close_on_exit: bool = ...,
     temp_file: bool | str | Path = ...,
     chunk_size: int = ...,
@@ -65,7 +81,7 @@ def writer(
     dry_run: bool | Callable[[str | bytes], object] = ...,
     *,
     enabled: Literal[False],
-) -> ContextManager[Destination[str] | Destination[bytes]]: ...
+) -> _IO[str]: ...
 @overload
 def writer(
     stream: D,
@@ -95,8 +111,7 @@ def writer(
     | Callable[[bytes], object]
     | str
     | os.PathLike[str]
-    | None = ...,
-    *,
+    | None,
     is_binary: Literal[True],
     close_on_exit: bool = ...,
     temp_file: bool | str | Path = ...,
@@ -131,6 +146,34 @@ def writer(
     dry_run: bool | Callable[[str], object] = ...,
     enabled: Literal[True] = ...,
 ) -> SafeIO[str]: ...
+@overload
+def writer(
+    stream: str | os.PathLike[str],
+    is_binary: Literal[True],
+    *,
+    enabled: bool,
+    **options: object,
+) -> _IO[bytes]: ...
+@overload
+def writer(
+    stream: str | os.PathLike[str] | None = ...,
+    is_binary: Literal[False] | None = ...,
+    *,
+    enabled: bool,
+    **options: object,
+) -> _IO[str]: ...
+@overload
+def writer(
+    stream: D, is_binary: Literal[True], *, enabled: bool, **options: object
+) -> SafeIO[bytes] | D: ...
+@overload
+def writer(
+    stream: D,
+    is_binary: Literal[False] | None = ...,
+    *,
+    enabled: bool,
+    **options: object,
+) -> SafeIO[str] | SafeIO[bytes] | D: ...
 
 BinaryMode = Literal[
     'rb',
@@ -255,6 +298,51 @@ def open(
 ) -> _IO[str] | _IO[bytes]: ...
 @overload
 def closer(
+    stream: None,
+    is_binary: bool | None = ...,
+    close_on_exit: bool = ...,
+    *,
+    enabled: Literal[False],
+    **options: object,
+) -> _IO[str]: ...
+@overload
+def closer(
+    stream: str | os.PathLike[str],
+    is_binary: Literal[True],
+    close_on_exit: bool = ...,
+    *,
+    enabled: Literal[False],
+    **options: object,
+) -> _IO[bytes]: ...
+@overload
+def closer(
+    stream: str | os.PathLike[str],
+    is_binary: Literal[False] | None = ...,
+    close_on_exit: bool = ...,
+    *,
+    enabled: Literal[False],
+    **options: object,
+) -> _IO[str]: ...
+@overload
+def closer(
+    stream: D,
+    is_binary: bool | None = ...,
+    close_on_exit: bool = ...,
+    *,
+    enabled: Literal[False],
+    **options: object,
+) -> D: ...
+@overload
+def closer(
+    stream: io.BufferedIOBase | io.RawIOBase,
+    is_binary: Literal[True] | None = ...,
+    close_on_exit: bool = ...,
+    *,
+    enabled: Literal[True] = ...,
+    **options: object,
+) -> SafeIO[bytes]: ...
+@overload
+def closer(
     stream: Socket,
     is_binary: Literal[True] | None = ...,
     close_on_exit: bool = ...,
@@ -267,8 +355,8 @@ def closer(
 ) -> SafeSocketIO: ...
 @overload
 def closer(
-    stream: Destination[bytes] | Callable[[bytes], object],
-    is_binary: Literal[True] | None = ...,
+    stream: Destination[bytes] | Callable[[bytes], int | None] | str | os.PathLike[str],
+    is_binary: Literal[True],
     close_on_exit: bool = ...,
     *,
     temp_file: bool | str | Path = ...,
@@ -279,7 +367,7 @@ def closer(
 ) -> SafeIO[bytes]: ...
 @overload
 def closer(
-    stream: Destination[str] | Callable[[str], object],
+    stream: Destination[str] | Callable[[str], int | None] | str | os.PathLike[str],
     is_binary: Literal[False] | None = ...,
     close_on_exit: bool = ...,
     *,
@@ -289,6 +377,15 @@ def closer(
     dry_run: bool | Callable[[str], object] = ...,
     enabled: Literal[True] = ...,
 ) -> SafeIO[str]: ...
+@overload
+def closer(
+    stream: D,
+    is_binary: bool | None = ...,
+    close_on_exit: bool = ...,
+    *,
+    enabled: bool,
+    **options: object,
+) -> SafeIO[str] | SafeIO[bytes] | D | _IO[str] | _IO[bytes]: ...
 def dump(
     obj: object,
     stream: Destination[str]

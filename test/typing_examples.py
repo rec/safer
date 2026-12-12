@@ -7,7 +7,20 @@ from collections.abc import Callable
 import safer
 
 
-def contracts(destination: socket.socket) -> None:
+def contracts(destination: socket.socket, enabled: bool) -> None:
+    safer.writer(None, enabled=False).flush()
+    with safer.writer('binary', True) as output:
+        output.write(b'bytes')
+        output.safer_failed = True
+    with safer.writer('binary', True, enabled=enabled) as output:
+        output.write(b'bytes')
+    with safer.closer('native', enabled=False) as native_text:
+        native_text.write('text')
+    buffers: list[bytes] = []
+    with safer.closer(buffers.append, True) as buffered:
+        buffered.write(b'bytes')
+    passthrough: Callable[[bytes], None] = safer.closer(buffers.append, enabled=False)
+    passthrough(b'bytes')
     with safer.open('text', 'w') as text:
         count: int = text.write('text')
         text_value: str = text.read()
