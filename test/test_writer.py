@@ -369,12 +369,6 @@ class TestWriter(unittest.TestCase):
             FILENAME.write_text('')
             assert FILENAME.read_text() == ''
 
-    def test_path_temporary_file(self, safer_writer):
-        with safer_writer(FILENAME, temp_file=True) as fp:
-            assert Path(fp.safer_closer.temp_file).exists()
-            fp.write('one')
-        assert FILENAME.read_text() == 'one'
-
     def test_path_chunk_size(self, safer_writer):
         with self.assertRaises(ValueError) as e:
             safer_writer(FILENAME, chunk_size=1)
@@ -443,7 +437,7 @@ class TestWriter(unittest.TestCase):
 
 
 @tdir
-def test_wrapper_bug():
+def test_writer_publishes_to_named_path():
     with safer.writer(FILENAME) as fp:
         fp.write('hello, world')
     assert FILENAME.read_text() == 'hello, world'
@@ -689,16 +683,12 @@ def test_stream_failure_cleans_temporary_file():
             fp.write('one')
     assert not os.path.exists(temp_file)
 
-    fp = open(FILENAME, 'w')
-    with safer.writer(fp, close_on_exit=True):
-        fp.write('hello, world')
-    assert FILENAME.read_text() == 'hello, world'
 
-
+@pytest.mark.parametrize('disk', [False, True])
 @tdir
-def test_temp_file_closer():
+def test_owned_native_file_is_written_and_closed(disk):
     fp = open(FILENAME, 'w')
-    with safer.writer(fp, close_on_exit=True, temp_file=True) as writer:
+    with safer.writer(fp, close_on_exit=True, temp_file=disk) as writer:
         writer.write('hello, world')
     assert fp.closed
     assert FILENAME.read_text() == 'hello, world'

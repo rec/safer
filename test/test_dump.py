@@ -77,6 +77,7 @@ def test_binary_serializer_rejection_leaves_destination_unchanged():
 )
 def test_serializer_import_keeps_internal_failure(monkeypatch, error):
     def broken(name):
+        assert name == 'serializer.dump'
         raise error
 
     monkeypatch.setattr(importlib, 'import_module', broken)
@@ -155,8 +156,8 @@ class TestDump(TestCase):
             safer.dump(data, one)
 
         assert not one.exists()
-        with self.assertRaises(TypeError):
-            json.dump(data, one.open('w'))
+        with one.open('w') as destination, self.assertRaises(TypeError):
+            json.dump(data, destination)
 
         assert one.exists()
 

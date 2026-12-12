@@ -853,6 +853,9 @@ class _FileCloser(_Closer):
             )
 
     def _make_stream(self, buffering, mode, **kwargs):
+        line_buffering = buffering == 1
+        if line_buffering:
+            buffering = io.DEFAULT_BUFFER_SIZE
         makers = [io.FileIO]
         if buffering > 1:
             if '+' in mode:
@@ -877,7 +880,6 @@ class _FileCloser(_Closer):
                 fp = makers.pop(0)(fp, buffering)
                 cleanup.callback(fp.close)
             if makers:
-                line_buffering = buffering == 1
                 fp = makers[0](fp, line_buffering=line_buffering, **kwargs)
                 fp.mode = mode
             cleanup.pop_all()

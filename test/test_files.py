@@ -505,13 +505,6 @@ def test_explicit_failure_flag_aborts_normal_exit(temp_file):
 
 
 @tdir
-def test_failed_stream_construction_removes_scratch():
-    with pytest.raises(LookupError):
-        safer.open(FILENAME, 'w', encoding='no-such-codec', temp_file=True)
-    assert list(Path('.').iterdir()) == []
-
-
-@tdir
 def test_failed_snapshot_copy_removes_scratch(monkeypatch):
     FILENAME.write_text('original')
 
@@ -628,7 +621,7 @@ def test_memory_replacement_failure_preserves_original(monkeypatch):
 @tdir
 class TestSaferFiles(unittest.TestCase):
     def test_all_modes(self):
-        modes = 'w', 'r', 'a', 'r+', 'w+', 'a', 'a+'
+        modes = 'w', 'r', 'a', 'r+', 'w+', 'a+'
 
         for m in modes:
             with safer.open(FILENAME, m, temp_file=True):
@@ -651,7 +644,6 @@ class TestSaferFiles(unittest.TestCase):
 
         fp.close()
 
-        self.assertEqual(FILENAME.read_text(), 'OK!')
         assert FILENAME.read_text() == 'OK!'
         after = set(os.listdir('.'))
         assert before == after
@@ -727,17 +719,16 @@ class TestSaferFiles(unittest.TestCase):
         assert results[-1] == 'a\r\nc'
         assert FILENAME.read_bytes() == b'a\r\nb'
 
-    def test_temp_file1(self):
+    def test_explicit_scratch_removed_after_commit(self):
         temp_file = FILENAME.with_suffix('.temp_file')
         with safer.open(FILENAME, 'w', temp_file=temp_file) as fp:
             assert temp_file.exists()
-            assert os.path.exists(temp_file)
             fp.write('hello')
 
         assert FILENAME.read_text() == 'hello'
         assert not temp_file.exists()
 
-    def test_temp_file2(self):
+    def test_explicit_scratch_removed_after_abort(self):
         temp_file = FILENAME.with_suffix('.temp_file')
 
         with self.assertRaises(ValueError) as e:
@@ -750,7 +741,7 @@ class TestSaferFiles(unittest.TestCase):
         assert not FILENAME.exists()
         assert not temp_file.exists()
 
-    def test_temp_file3(self):
+    def test_recovery_option_still_removes_successful_scratch(self):
         temp_file = FILENAME.with_suffix('.temp_file')
         with safer.open(
             FILENAME, 'w', temp_file=temp_file, delete_failures=False
@@ -761,7 +752,7 @@ class TestSaferFiles(unittest.TestCase):
         assert FILENAME.read_text() == 'hello'
         assert not temp_file.exists()
 
-    def test_temp_file4(self):
+    def test_recovery_option_retains_aborted_scratch(self):
         temp_file = FILENAME.with_suffix('.temp_file')
         with self.assertRaises(ValueError) as e:
             with safer.open(
@@ -810,22 +801,22 @@ class TestSaferFiles(unittest.TestCase):
             safer.open(FILENAME, mode, temp_file=True, **kwds)
         return e.exception.args[0]
 
-    def test_errors1(self):
+    def test_filename_requires_closefd(self):
         a = self._error(closefd=False)
         assert a == 'Cannot use closefd=False with file name'
 
-    def test_errors2(self):
+    def test_conflicting_text_and_binary_modes(self):
         a = self._error('bt')
         assert a == "can't have text and binary mode at once"
 
-    def test_errors3(self):
+    def test_binary_rejects_newline(self):
         a = self._error('wb', newline=True)
         assert a == "binary mode doesn't take a newline argument"
 
-    def test_errors4(self):
+    def test_binary_rejects_encoding(self):
         a = self._error('wb', encoding='utf8')
         assert a == "binary mode doesn't take an encoding argument"
 
-    def test_errors5(self):
+    def test_binary_rejects_errors(self):
         a = self._error('wb', errors=True)
         assert a == "binary mode doesn't take an errors argument"

@@ -1,4 +1,3 @@
-import ctypes
 import os
 import stat
 import unittest
@@ -13,20 +12,16 @@ from . import helpers
 FILENAME = Path('one')
 
 
-def is_windows_admin():
-    """Check if the script is running in a terminal with admin privileges on Windows"""
-    if os.name == 'nt':
-        try:
-            return ctypes.windll.shell32.IsUserAnAdmin()
-        except Exception:
-            return False
-
-
-IS_WINDOWS_USER = os.name == 'nt' and not is_windows_admin()
-skip_if_symlink_creation_forbidden = unittest.skipIf(
-    IS_WINDOWS_USER,
-    'This test requires admin privileges to create symlink files on Windows',
-)
+def create_link(source, destination, directory=False):
+    try:
+        os.symlink(source, destination, target_is_directory=directory)
+    except OSError as error:
+        if (
+            isinstance(error, PermissionError)
+            or getattr(error, 'winerror', None) == 1314
+        ):
+            raise unittest.SkipTest('symlink creation unavailable') from error
+        raise
 
 
 @helpers.temps(safer.open)
@@ -167,12 +162,13 @@ class TestSafer(unittest.TestCase):
         assert os.stat(FILENAME).st_mode == new_mode
 
     def test_line_buffering(self, safer_open):
-        temp_file = safer_open is not safer.open
-        sp = safer.printer(FILENAME, buffering=1, temp_file=temp_file)
-        with sp as print:
-            print('foo')
-            print('b', end='')
-            print('ar')
+        with safer_open(FILENAME, 'w', buffering=1) as fp:
+            fp.write('foo\n')
+            fp.write('b')
+            if safer_open is not safer.open:
+                assert Path(fp.safer_closer.temp_file).read_text() == 'foo\n'
+            assert not FILENAME.exists()
+            fp.write('ar\n')
         assert FILENAME.read_text() == 'foo\nbar\n'
 
     def test_binary(self, safer_open):
@@ -212,34 +208,31 @@ class TestSafer(unittest.TestCase):
             fp.write('hello')
         assert FILENAME.read_text() == 'hello'
 
-    @skip_if_symlink_creation_forbidden
     def test_symlink_file(self, safer_open):
         with safer_open(FILENAME, 'w') as fp:
             fp.write('hello')
         assert FILENAME.read_text() == 'hello'
 
         sym_filename = FILENAME.with_suffix('.sym')
-        os.symlink(FILENAME, sym_filename)
+        create_link(FILENAME, sym_filename)
         with safer_open(sym_filename, 'w') as fp:
             fp.write('overwritten')
         assert FILENAME.read_text() == 'overwritten'
 
-    @skip_if_symlink_creation_forbidden
     def test_exclusive_open_rejects_dangling_symlink(self, safer_open):
-        os.symlink('missing', FILENAME)
+        create_link('missing', FILENAME)
         error = FileExistsError if safer_open is safer.open else ValueError
         with self.assertRaises(error):
             safer_open(FILENAME, 'x')
         assert not Path('missing').exists()
         assert FILENAME.is_symlink()
 
-    @skip_if_symlink_creation_forbidden
     def test_symlink_directory(self, safer_open):
         FILENAME = Path('sub/test.txt')
         with safer_open(FILENAME, 'w', make_parents=True) as fp:
             fp.write('hello')
         assert FILENAME.read_text() == 'hello'
-        os.symlink(Path('sub'), Path('sub.sym'), target_is_directory=True)
+        create_link(Path('sub'), Path('sub.sym'), directory=True)
 
         sym_filename = Path('sub.sym/test.txt')
         with safer_open(sym_filename, 'w') as fp:
