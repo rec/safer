@@ -14,6 +14,31 @@ import safer
 FILENAME = Path('one')
 
 
+@pytest.mark.parametrize('exclusive', [False, True])
+def test_cleanup_after_commit_is_reported_once(
+    tmp_path, monkeypatch, capsys, exclusive
+):
+    target = tmp_path / 'target'
+    values = []
+    calls = []
+
+    def fail(path):
+        calls.append(path)
+        raise PermissionError('denied')
+
+    monkeypatch.setattr(os, 'remove', fail)
+    with (
+        safer.open(target, 'x')
+        if exclusive
+        else safer.writer(values.append, temp_file=tmp_path / 'scratch')
+    ) as fp:
+        fp.write('complete')
+    fp.close()
+    assert len(calls) == 1
+    assert 'succeeded but cleanup failed' in capsys.readouterr().err
+    assert [target.read_text()] == ['complete'] if exclusive else values == ['complete']
+
+
 @pytest.mark.parametrize('disk', [False, True])
 def test_nested_entry_aborts_but_explicit_close_commits(
     tmp_path: Path, disk: bool

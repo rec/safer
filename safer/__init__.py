@@ -750,6 +750,13 @@ def _wrap_class(stream_cls):
     return type('Safer' + stream_cls.__name__, (stream_cls,), members)
 
 
+def _diagnose(*parts: object) -> None:
+    try:
+        print(*parts, file=sys.stderr)
+    except BaseException:
+        pass
+
+
 class _FileCloser(_Closer):
     """Own scratch allocation and cleanup; subclasses decide publication."""
 
@@ -770,6 +777,14 @@ class _FileCloser(_Closer):
             Path(self.temp_file).unlink(missing_ok=True)
         else:
             print('Temp_file saved:', self.temp_file, file=sys.stderr)
+
+    def _discard_after_success(self) -> None:
+        try:
+            os.remove(self.temp_file)
+        except OSError as error:
+            _diagnose(
+                'safer operation succeeded but cleanup failed:', self.temp_file, error
+            )
 
     def _make_stream(self, buffering, mode, **kwargs):
         makers = [io.FileIO]
@@ -828,7 +843,7 @@ class _FileRenameCloser(_FileCloser):
                 shutil.copymode(self.target_file, self.temp_file)
             if self.exclusive:
                 os.link(self.temp_file, self.target_file)
-                os.remove(self.temp_file)
+                self._discard_after_success()
             else:
                 os.replace(self.temp_file, self.target_file)
 
@@ -844,7 +859,7 @@ class _FileRenameCloser(_FileCloser):
             self.dry_run(value)
 
         if self.dry_run or callable(self.dry_run):
-            os.remove(self.temp_file)
+            self._discard_after_success()
 
 
 class _StreamCloser(_Closer):
@@ -980,7 +995,7 @@ class _FileStreamCloser(_StreamCloser, _FileCloser):
                 if not data:
                     break
                 self._write_on_success(data)
-        os.remove(self.temp_file)
+        self._discard_after_success()
 
     def _failure(self) -> None:
         _FileCloser._failure(self)
