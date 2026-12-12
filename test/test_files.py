@@ -14,6 +14,23 @@ import safer
 FILENAME = Path('one')
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='requires renaming an open file')
+@pytest.mark.parametrize('stream', [False, True])
+def test_replaced_scratch_is_never_used(tmp_path: Path, stream: bool) -> None:
+    scratch = tmp_path / 'scratch'
+    target = tmp_path / 'target'
+    values = []
+    fp = safer.writer(values.append if stream else target, temp_file=scratch)
+    scratch.rename(tmp_path / 'moved')
+    scratch.write_text('unrelated')
+    fp.write('pending')
+    with pytest.raises(OSError, match='Scratch file changed'):
+        fp.close()
+    assert scratch.read_text() == 'unrelated'
+    assert not target.exists()
+    assert values == []
+
+
 @pytest.mark.parametrize('exclusive', [False, True])
 def test_cleanup_after_commit_is_reported_once(
     tmp_path, monkeypatch, capsys, exclusive

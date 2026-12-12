@@ -406,8 +406,12 @@ def open(
                     if 'a' not in mode:
                         raise
                 else:
-                    with source, builtins.open(closer.temp_file, 'wb') as output:
+                    with (
+                        source,
+                        builtins.open(closer.fd, 'wb', closefd=False) as output,
+                    ):
                         shutil.copyfileobj(source, output)
+                    os.lseek(closer.fd, 0, os.SEEK_SET)
             if callable(dry_run) and not is_binary:
                 kwargs['newline'] = ''
             size = buffering
@@ -766,13 +770,38 @@ class _FileCloser(_Closer):
         else:
             path = Path(temp_file)
             temp_file = path.parent.resolve() / path.name
-            fd = os.open(temp_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
-        os.close(fd)
+            fd = os.open(
+                temp_file,
+                os.O_CREAT | os.O_EXCL | os.O_RDWR | getattr(os, 'O_BINARY', 0),
+                0o666,
+            )
+        self.fd = fd
+        self.identity = os.fstat(fd)
 
         self.temp_file = temp_file
         self.delete_failures = delete_failures
 
+    def _check_identity(self, info: os.stat_result) -> None:
+        if not os.path.samestat(self.identity, info):
+            raise OSError('Scratch file changed', self.temp_file)
+
+    def _checked_open(self, name: str, flags: int) -> int:
+        fd = _open_snapshot(name, flags & ~(os.O_CREAT | os.O_TRUNC))
+        try:
+            self._check_identity(os.fstat(fd))
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd
+
     def _failure(self) -> None:
+        if self.fd >= 0:
+            fd, self.fd = self.fd, -1
+            os.close(fd)
+        try:
+            self._check_identity(os.lstat(self.temp_file))
+        except FileNotFoundError:
+            return
         if self.delete_failures:
             Path(self.temp_file).unlink(missing_ok=True)
         else:
@@ -780,6 +809,7 @@ class _FileCloser(_Closer):
 
     def _discard_after_success(self) -> None:
         try:
+            self._check_identity(os.lstat(self.temp_file))
             os.remove(self.temp_file)
         except OSError as error:
             _diagnose(
@@ -800,9 +830,13 @@ class _FileCloser(_Closer):
         makers[-1] = self._wrap(makers[-1])
 
         new_mode = mode.replace('x', 'w').replace('t', '')
-        opener = kwargs.pop('opener', None)
+        kwargs.pop('opener', None)
         with contextlib.ExitStack() as cleanup:
-            fp = makers.pop(0)(self.temp_file, new_mode, opener=opener)
+            raw = makers.pop(0)
+            if 'a' in mode:
+                fp = raw(self.temp_file, new_mode, opener=self._checked_open)
+            else:
+                fp = raw(self.fd, new_mode, closefd=False)
             cleanup.callback(fp.close)
             if buffering > 1:
                 fp = makers.pop(0)(fp, buffering)
@@ -812,6 +846,11 @@ class _FileCloser(_Closer):
                 fp = makers[0](fp, line_buffering=line_buffering, **kwargs)
             cleanup.pop_all()
             return fp
+
+    def _finish_staging(self) -> None:
+        fd, self.fd = self.fd, -1
+        os.close(fd)
+        self._check_identity(os.lstat(self.temp_file))
 
 
 class _FileRenameCloser(_FileCloser):
@@ -838,6 +877,7 @@ class _FileRenameCloser(_FileCloser):
         super().__init__(temp_file, delete_failures, parent)
 
     def _success(self) -> None:
+        self._finish_staging()
         if not self.dry_run and not callable(self.dry_run):
             if not self.exclusive and _regular_target(self.target_file):
                 shutil.copymode(self.target_file, self.temp_file)
@@ -848,9 +888,10 @@ class _FileRenameCloser(_FileCloser):
                 os.replace(self.temp_file, self.target_file)
 
         elif callable(self.dry_run):
-            with open(
+            with builtins.open(
                 self.temp_file,
-                'rb' if self.is_binary else 'r',
+                opener=self._checked_open,
+                mode='rb' if self.is_binary else 'r',
                 encoding=None if self.is_binary else self.encoding,
                 errors=None if self.is_binary else self.errors,
                 newline=None if self.is_binary else '',
@@ -983,10 +1024,12 @@ class _FileStreamCloser(_StreamCloser, _FileCloser):
             cleanup.pop_all()
 
     def _success(self) -> None:
+        self._finish_staging()
         mode = 'rb' if self.is_binary else 'r'
-        with open(
+        with builtins.open(
             self.temp_file,
             mode,
+            opener=self._checked_open,
             encoding=None if self.is_binary else 'utf-8',
             newline=None if self.is_binary else '',
         ) as fp:
