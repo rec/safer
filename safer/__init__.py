@@ -72,8 +72,9 @@ def writer(
     destination. safer does not reconnect or retry failed delivery.
     A finalization error may follow delivery of a prefix. The closed wrapper
     cannot resume; retrying all output can duplicate that prefix. With disk
-    buffering, delete_failures=False retains the complete scratch output for
-    caller-owned recovery, and reports its path on stderr.
+    buffering, delete_failures=False retains scratch output for recovery.
+    Replay or owned close failures leave the complete staged value.
+    Staging failures can leave only a prefix. Check stderr for the path.
 
     Raw IO and socket destinations must report accepted bytes; a raw IO
     result of None means no progress. For callbacks and custom writers, None
@@ -1052,6 +1053,18 @@ class _FileStreamCloser(_StreamCloser, _FileCloser):
             self.fp = self._make_stream(io.DEFAULT_BUFFER_SIZE, mode, **kwargs)
             cleanup.pop_all()
 
+    def close(self, parent_close):
+        if self.closed:
+            return
+        try:
+            super().close(parent_close)
+        except BaseException:
+            if not self.fp.safer_failed:
+                self._cleanup_after_error()
+            raise
+        if not self.fp.safer_failed:
+            self._discard_after_success()
+
     def _success(self) -> None:
         self._finish_staging()
         mode = 'rb' if self.is_binary else 'r'
@@ -1067,7 +1080,3 @@ class _FileStreamCloser(_StreamCloser, _FileCloser):
                 if not data:
                     break
                 self._write_on_success(data)
-        self._discard_after_success()
-
-    def _failure(self) -> None:
-        _FileCloser._failure(self)

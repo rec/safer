@@ -16,6 +16,20 @@ from . import helpers
 FILENAME = Path('one')
 
 
+@pytest.mark.parametrize('delete', [False, True])
+def test_owned_close_failure_respects_recovery(tmp_path: Path, delete: bool) -> None:
+    class Sink(io.StringIO):
+        def close(self) -> None:
+            super().close()
+            raise OSError('flush failed')
+
+    scratch = tmp_path / 'scratch'
+    with pytest.raises(OSError, match='flush failed'):
+        with safer.closer(Sink(), temp_file=scratch, delete_failures=delete) as fp:
+            fp.write('complete')
+    assert not scratch.exists() if delete else scratch.read_text() == 'complete'
+
+
 def test_ownership_validated_before_delivery(tmp_path: Path) -> None:
     class Sink:
         def write(self, data: str) -> None:
