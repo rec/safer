@@ -43,5 +43,6 @@ jobs:
         run: |
           cp -R test "$RUNNER_TEMP/safer_tests"
           cd "$RUNNER_TEMP"
+          uv run --project "$GITHUB_WORKSPACE" --no-sync ty check safer_tests/typing_examples.py
           uv run --project "$GITHUB_WORKSPACE" --no-sync coverage run --rcfile "$GITHUB_WORKSPACE/pyproject.toml" -m pytest safer_tests
           uv run --project "$GITHUB_WORKSPACE" --no-sync coverage report --rcfile "$GITHUB_WORKSPACE/pyproject.toml"

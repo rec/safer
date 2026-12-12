@@ -21,21 +21,23 @@ def contracts(destination: socket.socket, enabled: bool) -> None:
         buffered.write(b'bytes')
     passthrough: Callable[[bytes], None] = safer.closer(buffers.append, enabled=False)
     passthrough(b'bytes')
-    with safer.open('text', 'w') as text:
+    with safer.open('text', 'w+', temp_file=True) as text:
         count: int = text.write('text')
+        text.seek(0)
         text_value: str = text.read()
         assert count == len(text_value)
         text.safer_failed = True
     with safer.open('binary', 'wb') as binary:
-        binary_value: bytes = binary.read()
         binary.write(b'bytes')
+    with safer.open('binary', 'rb') as reader:
+        assert 'b' in reader.mode
+        lines: list[bytes] = list(reader)
+        assert lines == [b'bytes']
     with safer.writer(io.BytesIO()) as binary:
-        binary_value = binary.read()
-        assert binary_value == b''
+        binary.write(b'bytes')
     values: list[str] = []
     with safer.writer(values.append) as text:
-        text_value = text.read()
-        assert text_value == ''
+        text.write('text')
     with safer.writer(destination) as buffered_socket:
         buffered_socket.send(b'bytes')
         buffered_socket.safer_failed = True

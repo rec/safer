@@ -141,6 +141,7 @@ def test_nested_entry_aborts_but_explicit_close_commits(
     target = tmp_path / 'target'
     with pytest.raises(RuntimeError, match='re-enter'):
         with safer.open(target, 'w', temp_file=disk) as fp:
+            assert fp.mode == 'w'
             fp.write('pending')
             with fp:
                 pytest.fail('nested block entered')

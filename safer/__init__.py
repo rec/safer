@@ -926,6 +926,7 @@ class _FileCloser(_Closer):
             if makers:
                 line_buffering = buffering == 1
                 fp = makers[0](fp, line_buffering=line_buffering, **kwargs)
+                fp.mode = mode
             cleanup.pop_all()
             return fp
 

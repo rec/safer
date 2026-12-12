@@ -8,6 +8,7 @@ from typing import (
     Callable,
     ContextManager,
     Iterable,
+    Iterator,
     Literal,
     Protocol,
     TypeVar,
@@ -18,7 +19,7 @@ T = TypeVar('T', str, bytes)
 D = TypeVar('D')
 
 class Destination(Protocol[T]):
-    def write(self, value: T, /) -> object: ...
+    def write(self, value: T, /) -> int | None: ...
 
 class Socket(Protocol):
     def send(self, value: bytes, /) -> int: ...
@@ -26,6 +27,7 @@ class Socket(Protocol):
     def close(self) -> None: ...
 
 class _IO(Protocol[T]):
+    def __iter__(self) -> Iterator[T]: ...
     @property
     def closed(self) -> bool: ...
     def write(self, value: T, /) -> int: ...
@@ -46,9 +48,17 @@ class _IO(Protocol[T]):
         /,
     ) -> None: ...
 
+class _File(_IO[T], Protocol[T]):
+    @property
+    def mode(self) -> str: ...
+    def __enter__(self) -> _File[T]: ...
+
 class SafeIO(_IO[T], Protocol[T]):
     safer_failed: bool
     def __enter__(self) -> SafeIO[T]: ...
+
+class _SafeFile(SafeIO[T], _File[T], Protocol[T]):
+    def __enter__(self) -> _SafeFile[T]: ...
 
 class SafeSocketIO(SafeIO[bytes], Protocol):
     def send(self, value: bytes, /) -> int: ...
@@ -108,7 +118,7 @@ def writer(
 @overload
 def writer(
     stream: Destination[bytes]
-    | Callable[[bytes], object]
+    | Callable[[bytes], int | None]
     | str
     | os.PathLike[str]
     | None,
@@ -134,7 +144,7 @@ def writer(
 @overload
 def writer(
     stream: Destination[str]
-    | Callable[[str], object]
+    | Callable[[str], int | None]
     | str
     | os.PathLike[str]
     | None = ...,
@@ -231,7 +241,7 @@ def open(
     temp_file: bool | str | Path = ...,
     dry_run: bool | Callable[[str], object] = ...,
     enabled: bool = ...,
-) -> _IO[str]: ...
+) -> _File[str]: ...
 @overload
 def open(
     name: str | os.PathLike[str],
@@ -247,7 +257,7 @@ def open(
     temp_file: bool | str | Path = ...,
     dry_run: bool | Callable[[bytes], object] = ...,
     enabled: bool = ...,
-) -> _IO[bytes]: ...
+) -> _File[bytes]: ...
 @overload
 def open(
     name: str | os.PathLike[str],
@@ -263,7 +273,7 @@ def open(
     temp_file: bool | str | Path = ...,
     dry_run: bool | Callable[[bytes], object] = ...,
     enabled: Literal[True] = ...,
-) -> SafeIO[bytes]: ...
+) -> _SafeFile[bytes]: ...
 @overload
 def open(
     name: str | os.PathLike[str],
@@ -279,7 +289,7 @@ def open(
     temp_file: bool | str | Path = ...,
     dry_run: bool | Callable[[str], object] = ...,
     enabled: Literal[True] = ...,
-) -> SafeIO[str]: ...
+) -> _SafeFile[str]: ...
 @overload
 def open(
     name: str | os.PathLike[str],
@@ -392,7 +402,7 @@ def dump(
     | Destination[bytes]
     | Socket
     | Callable[[bytes], int | None]
-    | Callable[[str], object]
+    | Callable[[str], int | None]
     | str
     | os.PathLike[str]
     | None = ...,
