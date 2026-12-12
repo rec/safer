@@ -1,6 +1,7 @@
 import gc
 import io
 import os
+import socket
 import sys
 import unittest
 import weakref
@@ -14,6 +15,16 @@ import safer
 from . import helpers
 
 FILENAME = Path('one')
+
+
+def test_datagram_destinations_rejected_before_delivery() -> None:
+    class Datagram(helpers.socket):
+        type = socket.SOCK_DGRAM
+
+    sock = Datagram()
+    with pytest.raises(ValueError, match='stream socket'):
+        safer.writer(sock)
+    assert sock.items == []
 
 
 @pytest.mark.parametrize('disk', [False, True])

@@ -15,6 +15,7 @@ import importlib
 import io
 import os
 import shutil
+import socket
 import stat
 import sys
 import tempfile
@@ -81,8 +82,9 @@ def writer(
     means the whole supplied value was accepted. Integer results must be
     between one and the supplied value's length for nonempty writes.
 
-    Socket wrappers support send(data) as buffered write(data); socket flags
-    are not supported. The returned count is bytes buffered, not sent.
+    Only stream sockets are supported. send(data) buffers bytes like
+    write(data). Flags and sendall are unavailable. The returned count
+    measures bytes buffered.
 
     Args:
       stream: A file stream, a socket, or a callable that will receive data.
@@ -209,6 +211,8 @@ def writer(
             pass
 
         elif send and hasattr(stream, 'recv'):  # It looks like a socket:
+            if getattr(stream, 'type', socket.SOCK_STREAM) != socket.SOCK_STREAM:
+                raise ValueError('Expected a stream socket')
             write = t.cast(Write, send)
 
         elif callable(stream):
