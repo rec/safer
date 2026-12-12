@@ -14,6 +14,24 @@ import safer
 FILENAME = Path('one')
 
 
+@pytest.mark.parametrize('size', [0, 1, -1])
+def test_short_scratch_write_cannot_publish_prefix(tmp_path, monkeypatch, size):
+    class FullDisk(io.FileIO):
+        def write(self, data):
+            if self.tell():
+                raise OSError('disk full')
+            return super().write(data[:1])
+
+    target = tmp_path / 'target'
+    target.write_bytes(b'original')
+    monkeypatch.setattr(io, 'FileIO', FullDisk)
+    with pytest.raises(OSError, match='disk full'):
+        with safer.open(target, 'wb', buffering=size) as fp:
+            fp.write(b'replacement')
+    assert target.read_bytes() == b'original'
+    assert list(tmp_path.iterdir()) == [target]
+
+
 @pytest.mark.skipif(not hasattr(os, 'mkfifo'), reason='requires FIFOs')
 @pytest.mark.parametrize('disk', [False, True])
 def test_fifo_cannot_be_replaced(tmp_path: Path, disk: bool) -> None:

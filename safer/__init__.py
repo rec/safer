@@ -410,7 +410,9 @@ def open(
                         shutil.copyfileobj(source, output)
             if callable(dry_run) and not is_binary:
                 kwargs['newline'] = ''
-            size = io.DEFAULT_BUFFER_SIZE if buffering == -1 else buffering
+            size = buffering
+            if size < 0 or (is_binary and size == 1):
+                size = io.DEFAULT_BUFFER_SIZE
             staged = closer._make_stream(size, mode, **kwargs)
             cleanup.pop_all()
             return staged
@@ -420,7 +422,15 @@ def open(
 
     def publish(value: str | bytes) -> None:
         with stage() as staged:
-            staged.write(value)
+            if is_binary and buffering == 0:
+                remaining = memoryview(t.cast(bytes, value))
+                while remaining:
+                    count = staged.write(remaining)
+                    if not count:
+                        raise BlockingIOError('No scratch write progress')
+                    remaining = remaining[count:]
+            else:
+                staged.write(value)
 
     write = dry_run if callable(dry_run) else len if dry_run else publish
     fp = _MemoryStreamCloser(write, True, is_binary, allow_none=True).fp
@@ -941,7 +951,7 @@ class _FileStreamCloser(_StreamCloser, _FileCloser):
         with contextlib.ExitStack() as cleanup:
             cleanup.callback(self._failure)
             kwargs = {} if is_binary else dict(encoding='utf-8', newline='')
-            self.fp = self._make_stream(-1, mode, **kwargs)
+            self.fp = self._make_stream(io.DEFAULT_BUFFER_SIZE, mode, **kwargs)
             cleanup.pop_all()
 
     def _success(self) -> None:
