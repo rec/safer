@@ -16,6 +16,31 @@ from . import helpers
 FILENAME = Path('one')
 
 
+def test_ownership_validated_before_delivery(tmp_path: Path) -> None:
+    class Sink:
+        def write(self, data: str) -> None:
+            pytest.fail('must not deliver')
+
+    with pytest.raises(TypeError, match='close'):
+        safer.closer(Sink())
+
+    events = []
+
+    class Callback:
+        def __call__(self, value: str) -> None:
+            events.append(value)
+
+        def close(self, failed: bool) -> None:
+            events.append(failed)
+
+    callback = Callback()
+    with safer.open(tmp_path / 'target', 'w', dry_run=callback) as fp:
+        fp.write('preview')
+    with pytest.raises(FileExistsError):
+        safer.closer(callback, temp_file=tmp_path)
+    assert events == ['preview', True]
+
+
 @pytest.mark.parametrize('disk', [False, True])
 def test_closed_wrapper_releases_destination(disk: bool) -> None:
     destination = io.StringIO()

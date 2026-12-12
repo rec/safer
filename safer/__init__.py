@@ -96,8 +96,9 @@ def writer(
           If `is_binary` is ``None``, deduce whether it's a binary file from
           the stream, or assume it's text otherwise.
 
-      close_on_exit: If True, the underlying stream is closed when the writer
-        closes
+      close_on_exit: Owned streams and sockets must provide close().
+        Bare callbacks may provide close(failed), called with True on
+        abort or setup failure. Previews never take ownership.
 
       temp_file: If `temp_file` is truthy, write to a disk file and use
           os.replace() at the end, otherwise cache the writes in memory.
@@ -167,9 +168,9 @@ def writer(
     if callable(dry_run) or dry_run:
         close_on_exit = False
 
-    is_binary = _stream_is_binary(stream, is_binary)
-
     if close_on_exit and (hasattr(stream, 'write') or hasattr(stream, 'send')):
+        if not callable(getattr(stream, 'close', None)):
+            raise TypeError('An owned stream must provide close()')
 
         def close_stream(failed: bool) -> object:
             if failed and hasattr(stream, 'safer_failed'):
@@ -177,8 +178,13 @@ def writer(
             return t.cast(_Closable, stream).close()
 
         close_callback = close_stream
+    elif close_on_exit and callable(stream):
+        close_callback = getattr(stream, 'close', None)
+        if close_callback is not None and not callable(close_callback):
+            raise TypeError('A callback close hook must be callable')
 
     try:
+        is_binary = _stream_is_binary(stream, is_binary)
         if callable(dry_run):
             write, dry_run = dry_run, True
 
@@ -245,12 +251,8 @@ def writer(
 
     except BaseException:
         try:
-            if close_callback:
+            if close_callback is not None:
                 close_callback(True)
-            elif close_on_exit and callable(stream):
-                close = getattr(stream, 'close', None)
-                if close:
-                    close(True)
         except BaseException as error:
             _diagnose('safer cleanup failed:', error)
         raise
@@ -440,7 +442,7 @@ def open(
                 staged.write(value)
 
     write = dry_run if callable(dry_run) else len if dry_run else publish
-    fp = _MemoryStreamCloser(write, True, is_binary, allow_none=True).fp
+    fp = _MemoryStreamCloser(write, False, is_binary, allow_none=True).fp
     fp.mode = mode
     return t.cast(t.IO, fp)
 
@@ -953,14 +955,9 @@ class _StreamCloser(_Closer):
         finally:
             if not delivered:
                 self.fp.safer_failed = True
-            if self.close_on_exit:
+            if self.close_callback is not None:
                 try:
-                    if self.close_callback:
-                        self.close_callback(self.fp.safer_failed)
-                    else:
-                        closer = getattr(self.write, 'close', None)
-                        if closer:
-                            closer(self.fp.safer_failed)
+                    self.close_callback(self.fp.safer_failed)
                 except BaseException as error:
                     if delivered:
                         raise
