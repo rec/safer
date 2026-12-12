@@ -773,7 +773,7 @@ class _FileCloser(_Closer):
             fd = os.open(
                 temp_file,
                 os.O_CREAT | os.O_EXCL | os.O_RDWR | getattr(os, 'O_BINARY', 0),
-                0o666,
+                0o600,
             )
         self.fd = fd
         self.identity = os.fstat(fd)

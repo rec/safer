@@ -83,14 +83,12 @@ handles can prevent replacement on Windows. Symlinks are resolved to their
 targets before writing; `x` rejects an already existing symlink.
 
 Existing target mode bits are copied at publication. Ownership, ACLs, timestamps,
-and extended attributes are not guaranteed to survive; append/update snapshots
-use `copy2`, which may retain some metadata on platforms that support it.
-Generated scratch files, including memory-mode publication, give new targets
-private permissions (normally 0600). Explicit scratch paths use ordinary
-creation permissions filtered by the process umask.
+and extended attributes are not guaranteed to survive. On POSIX, both
+generated and explicit scratch files start with private permissions
+(0600 filtered by your umask). New targets inherit these permissions.
 
-Use trusted directories: scratch paths are reserved then reopened, and path
-resolution/publication is not a secure sandbox against hostile directory peers.
+Use trusted directories. Scratch identity checks cannot prevent changes
+between a check and a rename or removal.
 Prefer generated sibling scratch files; an explicit path on another filesystem
 can fail at replacement with a cross-device error.
 

@@ -268,10 +268,19 @@ def test_tempfile_permissions():
             pass
         perms.append(os.stat(filename).st_mode)
 
-    if os.name == 'nt':
-        assert perms[0] == perms[2]
-        assert perms[0] == 0o100666
-    else:
-        assert perms[2] in (0o100644, 0o100664)
-        assert perms[0] == 0o100600
-        assert perms[1] == 0o100600
+    with open('control', 'w', opener=lambda path, flags: os.open(path, flags, 0o600)):
+        pass
+    assert perms == [os.stat('control').st_mode] * len(temp_files)
+
+
+@unittest.skipUnless(os.name == 'posix', 'requires POSIX permissions')
+@tdir
+def test_read_only_snapshot_stays_private_until_publication() -> None:
+    FILENAME.write_text('old')
+    FILENAME.chmod(0o444)
+    scratch = Path('scratch')
+    with safer.open(FILENAME, 'a', temp_file=scratch) as fp:
+        assert scratch.stat().st_mode & 0o077 == 0
+        fp.write('new')
+    assert FILENAME.read_text() == 'oldnew'
+    assert FILENAME.stat().st_mode & 0o777 == 0o444
