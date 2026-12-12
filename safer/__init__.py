@@ -15,6 +15,7 @@ import importlib
 import io
 import os
 import shutil
+import stat
 import sys
 import tempfile
 import traceback
@@ -368,6 +369,8 @@ def open(
     if 'x' in mode and not temp_file and os.path.lexists(name):
         raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), name)
     name = os.path.realpath(name)
+    if not is_read and 'x' not in mode:
+        _regular_target(name)
     if isinstance(temp_file, (str, Path)) and os.path.realpath(temp_file) == name:
         raise ValueError('temp_file must differ from the target path')
     parent = os.path.dirname(os.path.abspath(name))
@@ -397,7 +400,7 @@ def open(
         )
         with contextlib.ExitStack() as cleanup:
             cleanup.callback(closer._failure)
-            if is_copy and os.path.exists(name):
+            if is_copy and _regular_target(name):
                 shutil.copy2(name, closer.temp_file)
             if callable(dry_run) and not is_binary:
                 kwargs['newline'] = ''
@@ -417,6 +420,16 @@ def open(
     fp = _MemoryStreamCloser(write, True, is_binary, allow_none=True).fp
     fp.mode = mode
     return t.cast(t.IO, fp)
+
+
+def _regular_target(name: str) -> bool:
+    try:
+        info = os.lstat(name)
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(info.st_mode):
+        raise OSError(errno.EINVAL, 'Expected a regular file', name)
+    return True
 
 
 def closer(
@@ -770,7 +783,7 @@ class _FileRenameCloser(_FileCloser):
 
     def _success(self) -> None:
         if not self.dry_run and not callable(self.dry_run):
-            if os.path.exists(self.target_file):
+            if not self.exclusive and _regular_target(self.target_file):
                 shutil.copymode(self.target_file, self.temp_file)
             if self.exclusive:
                 os.link(self.temp_file, self.target_file)

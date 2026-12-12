@@ -14,6 +14,21 @@ import safer
 FILENAME = Path('one')
 
 
+@pytest.mark.skipif(not hasattr(os, 'mkfifo'), reason='requires FIFOs')
+@pytest.mark.parametrize('disk', [False, True])
+def test_fifo_cannot_be_replaced(tmp_path: Path, disk: bool) -> None:
+    target = tmp_path / 'fifo'
+    fp = safer.open(target, 'w', temp_file=disk)
+    fp.write('pending')
+    os.mkfifo(target)
+    with pytest.raises(OSError, match='regular file'):
+        fp.close()
+    with pytest.raises(OSError, match='regular file'):
+        safer.open(target, 'a', temp_file=disk)
+    assert target.is_fifo()
+    assert list(tmp_path.iterdir()) == [target]
+
+
 @pytest.mark.parametrize('disk', [False, True])
 @pytest.mark.parametrize('invalid', ['report/', 'report/.', 'missing/../report'])
 def test_invalid_path_cannot_replace_file(
