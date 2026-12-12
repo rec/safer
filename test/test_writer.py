@@ -17,6 +17,27 @@ from . import helpers
 FILENAME = Path('one')
 
 
+def test_stream_validation_before_delivery() -> None:
+    class Sink(io.StringIO):
+        mode = 42
+
+        def __eq__(self, other: object) -> bool:
+            raise AssertionError('unexpected equality check')
+
+    sink = Sink()
+    with safer.closer(sink) as fp:
+        fp.write('ok')
+    assert sink.closed
+    with pytest.raises(ValueError):
+        safer.writer(sink)
+
+    class Invalid:
+        write = 42
+
+    with pytest.raises(TypeError, match='callable write'):
+        safer.writer(Invalid())
+
+
 def test_datagram_destinations_rejected_before_delivery() -> None:
     class Datagram(helpers.socket):
         type = socket.SOCK_DGRAM
@@ -464,6 +485,9 @@ def test_stream_replay_preserves_unicode_and_mixed_newlines(temp_file):
 @tdir
 def test_nonblocking_stream_none_is_no_progress(temp_file):
     class Destination(io.RawIOBase):
+        def writable(self) -> bool:
+            return True
+
         def write(self, value):
             return None
 

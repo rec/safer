@@ -165,7 +165,7 @@ def writer(
     write: Write | None
     close_callback: t.Callable[[bool], object] | None = None
 
-    if close_on_exit and stream in (sys.stdout, sys.stderr):
+    if close_on_exit and (stream is sys.stdout or stream is sys.stderr):
         raise ValueError('You cannot close stdout or stderr')
 
     if callable(dry_run) or dry_run:
@@ -200,17 +200,15 @@ def writer(
         send = getattr(stream, 'send', None)
         mode = getattr(stream, 'mode', None)
 
-        if write and mode:
-            if not set('w+ax').intersection(mode):
+        if write is not None:
+            if not callable(write):
+                raise TypeError('Expected a callable write method')
+            if isinstance(mode, str) and mode and not set('w+ax').intersection(mode):
                 raise ValueError(f'Stream mode "{mode}" is not a write mode')
+            if isinstance(stream, io.IOBase) and not stream.writable():
+                raise ValueError('Stream is not writable')
 
-        elif write:
-            pass
-
-        elif dry_run:
-            pass
-
-        elif send and hasattr(stream, 'recv'):  # It looks like a socket:
+        elif callable(send) and callable(getattr(stream, 'recv', None)):
             if getattr(stream, 'type', socket.SOCK_STREAM) != socket.SOCK_STREAM:
                 raise ValueError('Expected a stream socket')
             write = t.cast(Write, send)
@@ -247,7 +245,7 @@ def writer(
                 allow_none=allow_none,
             )
 
-        if send is not None and hasattr(stream, 'recv'):
+        if callable(send) and callable(getattr(stream, 'recv', None)):
             t.cast(_SocketStream, closer.fp).send = t.cast(
                 Write, t.cast(t.IO, closer.fp).write
             )
@@ -618,7 +616,9 @@ class _EncodedWriter:
 
 
 def _stream_is_binary(stream: object, requested: bool | None = None) -> bool:
-    socket = hasattr(stream, 'send') and hasattr(stream, 'recv')
+    socket = callable(getattr(stream, 'send', None)) and callable(
+        getattr(stream, 'recv', None)
+    )
     mode = getattr(stream, 'mode', None)
     if isinstance(mode, str):
         detected = 'b' in mode
