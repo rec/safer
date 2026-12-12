@@ -344,7 +344,9 @@ def open(
 
     _validate_scratch(temp_file)
 
-    _validate_open_options(mode, buffering, encoding, errors, newline, opener)
+    encoding = _validate_open_options(
+        mode, buffering, encoding, errors, newline, opener
+    )
     if 'x' in mode and '+' in mode:
         raise ValueError('x+ is unsupported for transactional writes')
     if not temp_file and '+' in mode:
@@ -577,7 +579,7 @@ def _validate_open_options(
     errors: str | None,
     newline: str | None,
     opener: t.Callable | None,
-) -> None:
+) -> str | None:
     if not isinstance(mode, str):
         raise TypeError('mode must be a string')
     if 'b' in mode and 't' in mode:
@@ -610,10 +612,11 @@ def _validate_open_options(
             raise ValueError("can't have unbuffered text I/O")
         with io.TextIOWrapper(
             io.BytesIO(), encoding=encoding, errors=errors, newline=newline
-        ):
-            pass
+        ) as probe:
+            encoding = probe.encoding
         if errors is not None:
             codecs.lookup_error(errors)
+    return encoding
 
 
 class _EncodedWriter:

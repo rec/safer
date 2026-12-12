@@ -14,6 +14,21 @@ import safer
 FILENAME = Path('one')
 
 
+def test_memory_publication_keeps_original_encoding(tmp_path, monkeypatch):
+    class ChangingDefault(io.TextIOWrapper):
+        default = 'latin-1'
+
+        def __init__(self, buffer, encoding=None, **options):
+            super().__init__(buffer, encoding=encoding or self.default, **options)
+
+    monkeypatch.setattr(io, 'TextIOWrapper', ChangingDefault)
+    target = tmp_path / 'target'
+    with safer.open(target, 'w') as fp:
+        fp.write('é')
+        ChangingDefault.default = 'ascii'
+    assert target.read_bytes() == 'é'.encode('latin-1')
+
+
 @pytest.mark.parametrize(
     'mode,scratch', [('r', False), ('r+', True), ('x+', False), ('x+', True), ('w', '')]
 )
