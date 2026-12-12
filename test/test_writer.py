@@ -14,6 +14,20 @@ from . import helpers
 FILENAME = Path('one')
 
 
+def test_body_interrupt_survives_cleanup_and_stderr_failure(tmp_path, monkeypatch):
+    def denied(path, **kwargs):
+        raise PermissionError('cannot delete')
+
+    stderr = io.StringIO()
+    stderr.close()
+    monkeypatch.setattr(sys, 'stderr', stderr)
+    monkeypatch.setattr(Path, 'unlink', denied)
+    with pytest.raises(KeyboardInterrupt, match='original'):
+        with safer.writer(len, temp_file=tmp_path / 'scratch') as fp:
+            fp.write('pending')
+            raise KeyboardInterrupt('original')
+
+
 @pytest.mark.parametrize('disk', [False, True])
 def test_fallback_inside_exception_handler(tmp_path: Path, disk: bool) -> None:
     target = tmp_path / 'target'

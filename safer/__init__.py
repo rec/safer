@@ -18,7 +18,6 @@ import shutil
 import stat
 import sys
 import tempfile
-import traceback
 import typing as t
 from pathlib import Path
 
@@ -245,12 +244,15 @@ def writer(
         return t.cast(t.TextIO | t.BinaryIO, closer.fp)
 
     except BaseException:
-        if close_callback:
-            close_callback(True)
-        elif close_on_exit and callable(stream):
-            close = getattr(stream, 'close', None)
-            if close:
-                close(True)
+        try:
+            if close_callback:
+                close_callback(True)
+            elif close_on_exit and callable(stream):
+                close = getattr(stream, 'close', None)
+                if close:
+                    close(True)
+        except BaseException as error:
+            _diagnose('safer cleanup failed:', error)
         raise
 
 
@@ -398,7 +400,7 @@ def open(
             exclusive='x' in mode,
         )
         with contextlib.ExitStack() as cleanup:
-            cleanup.callback(closer._failure)
+            cleanup.callback(closer._cleanup_after_error)
             if is_copy:
                 try:
                     source = builtins.open(name, 'rb', opener=_open_snapshot)
@@ -695,7 +697,7 @@ class _Closer:
         try:
             self._failure()
         except BaseException as error:
-            print(f'safer cleanup failed: {error}', file=sys.stderr)
+            _diagnose('safer cleanup failed:', error)
 
     def _success(self) -> None:
         raise NotImplementedError
@@ -734,7 +736,13 @@ def _wrap_class(stream_cls):
     @functools.wraps(stream_cls.__exit__)
     def exit(self, *args):
         self.safer_failed = self.safer_failed or bool(args[0])
-        return stream_cls.__exit__(self, *args)
+        try:
+            return stream_cls.__exit__(self, *args)
+        except BaseException as error:
+            if args[0] is None:
+                raise
+            _diagnose('safer cleanup failed:', error)
+            return False
 
     @functools.wraps(stream_cls.close)
     def close(self):
@@ -805,7 +813,7 @@ class _FileCloser(_Closer):
         if self.delete_failures:
             Path(self.temp_file).unlink(missing_ok=True)
         else:
-            print('Temp_file saved:', self.temp_file, file=sys.stderr)
+            _diagnose('Temp_file saved:', self.temp_file)
 
     def _discard_after_success(self) -> None:
         try:
@@ -930,10 +938,10 @@ class _StreamCloser(_Closer):
                         closer = getattr(self.write, 'close', None)
                         if closer:
                             closer(self.fp.safer_failed)
-                except BaseException:
+                except BaseException as error:
                     if delivered:
                         raise
-                    traceback.print_exc()
+                    _diagnose('safer cleanup failed:', error)
 
     def _write_on_success(self, value: str | bytes) -> None:
         if not value:
@@ -979,8 +987,8 @@ class _MemoryStreamCloser(_StreamCloser):
             self.fp.safer_failed = True
             try:
                 super().close(parent_close)
-            except BaseException:
-                traceback.print_exc()
+            except BaseException as error:
+                _diagnose('safer cleanup failed:', error)
             raise
         try:
             super().close(parent_close)
@@ -1018,7 +1026,7 @@ class _FileStreamCloser(_StreamCloser, _FileCloser):
         mode = 'wb' if is_binary else 'w'
 
         with contextlib.ExitStack() as cleanup:
-            cleanup.callback(self._failure)
+            cleanup.callback(self._cleanup_after_error)
             kwargs = {} if is_binary else dict(encoding='utf-8', newline='')
             self.fp = self._make_stream(io.DEFAULT_BUFFER_SIZE, mode, **kwargs)
             cleanup.pop_all()
