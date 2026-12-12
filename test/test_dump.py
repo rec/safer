@@ -16,6 +16,19 @@ import safer
 from . import helpers
 
 
+def test_custom_binary_sink_receives_encoded_text() -> None:
+    parts = []
+
+    def accept(data: bytes) -> None:
+        assert isinstance(data, bytes)
+        parts.append(data)
+
+    safer.dump('é', accept, is_binary=True, ensure_ascii=False)
+    destination = io.StringIO()
+    safer.dump('é', destination, ensure_ascii=False)
+    assert b''.join(parts) == destination.getvalue().encode()
+
+
 @pytest.mark.parametrize('suffix', ['.txt', '.pickle', '.JSON'])
 def test_unknown_names_default_to_json(tmp_path: Path, suffix: str) -> None:
     target = tmp_path / ('output' + suffix)

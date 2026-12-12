@@ -294,12 +294,15 @@ def dump(
     stream: Destination[str]
     | Destination[bytes]
     | Socket
+    | Callable[[bytes], int | None]
     | Callable[[str], object]
     | str
     | os.PathLike[str]
     | None = ...,
     dump: str | ModuleType | Callable[..., object] | None = ...,
     encoding: str = ...,
+    *,
+    is_binary: bool | None = ...,
     **kwargs: object,
 ) -> object: ...
 def printer(

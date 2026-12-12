@@ -507,6 +507,8 @@ def dump(
     stream: t.Callable | None | t.IO | os.PathLike[str] | str = None,
     dump: object = None,
     encoding: str = 'utf-8',
+    *,
+    is_binary: bool | None = None,
     **kwargs: object,
 ) -> object:
     """
@@ -530,6 +532,10 @@ def dump(
         (case insensitive). All other names use JSON. Install the
         corresponding serializer before using YAML or TOML.
 
+      is_binary:
+        Set True for a custom byte sink without a binary mode. Paths
+        always use text mode. Serializers must need only write(str).
+
       kwargs:
         Additional arguments to `dump`.
 
@@ -545,7 +551,9 @@ def dump(
         else getattr(stream, 'name', '')
     )
 
-    is_binary = _stream_is_binary(stream)
+    if isinstance(stream, (str, os.PathLike)) and is_binary:
+        raise ValueError('dump paths use text mode')
+    is_binary = _stream_is_binary(sys.stdout if stream is None else stream, is_binary)
 
     if dump is None:
         suffix = (
@@ -560,7 +568,7 @@ def dump(
     destination = (
         open(t.cast(str | os.PathLike[str], stream), 'w', encoding=encoding)
         if isinstance(stream, (str, os.PathLike))
-        else writer(writer_stream)
+        else writer(writer_stream, is_binary=is_binary)
     )
     with t.cast(t.IO, destination) as fp:
         if is_binary:
