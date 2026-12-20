@@ -113,8 +113,10 @@ def test_ownership_validated_before_delivery(tmp_path: Path) -> None:
     callback = Callback()
     with safer.open(tmp_path / 'target', 'w', dry_run=callback) as fp:
         fp.write('preview')
+    occupied = tmp_path / 'occupied'
+    occupied.touch()
     with pytest.raises(FileExistsError):
-        safer.closer(callback, temp_file=tmp_path)
+        safer.closer(callback, temp_file=occupied)
     assert events == ['preview', True]
 
 
@@ -576,7 +578,8 @@ def test_cleanup_failure_preserves_delivery_error(monkeypatch, capsys):
     with pytest.raises(OSError, match='delivery failed'):
         with fp:
             fp.write('payload')
-    assert calls == [Path.cwd() / 'scratch']
+    assert len(calls) == 1
+    assert calls[0].samefile('scratch')
     assert capsys.readouterr().err == 'safer cleanup failed: cleanup denied\n'
 
 
