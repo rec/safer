@@ -356,7 +356,16 @@ def open(
         parent_name, leaf = os.path.split(name)
         if leaf in ('', '.', '..'):
             raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), name)
-        if '..' in Path(parent_name).parts:
+        parts = Path(parent_name).parts
+        if '..' in parts:
+            # Windows can collapse missing/.. even during strict resolution.
+            for index, part in enumerate(parts):
+                if part == '..':
+                    directory = Path(*parts[:index])
+                    if not stat.S_ISDIR(directory.stat().st_mode):
+                        raise NotADirectoryError(
+                            errno.ENOTDIR, os.strerror(errno.ENOTDIR), str(directory)
+                        )
             os.path.realpath(parent_name, strict=True)
     if 'x' in mode and not temp_file and os.path.lexists(name):
         raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), name)

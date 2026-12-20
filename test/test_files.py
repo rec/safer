@@ -188,7 +188,9 @@ def test_fifo_cannot_be_replaced(tmp_path: Path, disk: bool) -> None:
 
 
 @pytest.mark.parametrize('disk', [False, True])
-@pytest.mark.parametrize('invalid', ['report/', 'report/.', 'missing/../report'])
+@pytest.mark.parametrize(
+    'invalid', ['report/', 'report/.', 'missing/../report', 'report/../report']
+)
 def test_invalid_path_cannot_replace_file(
     tmp_path: Path, disk: bool, invalid: str
 ) -> None:
@@ -199,6 +201,14 @@ def test_invalid_path_cannot_replace_file(
             fp.write('bad')
     assert target.read_text() == 'original'
     assert list(tmp_path.iterdir()) == [target]
+
+
+def test_parent_traversal_through_existing_directory(tmp_path: Path) -> None:
+    directory = tmp_path / 'existing'
+    directory.mkdir()
+    with safer.open(directory / '..' / 'report', 'w') as fp:
+        fp.write('complete')
+    assert (tmp_path / 'report').read_text() == 'complete'
 
 
 @pytest.mark.parametrize('symlink', [True, False])
