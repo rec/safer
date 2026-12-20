@@ -3,7 +3,7 @@ revision = 3
 requires-python = ">=3.10"
 
 [options]
-exclude-newer = "2026-12-13T14:36:59.747336Z"
+exclude-newer = "2026-12-13T14:51:03.971115Z"
 exclude-newer-span = "P1W"
 
 [[package]]
@@ -352,7 +352,7 @@ wheels = [
 
 [[package]]
 name = "safer"
-version = "6.2.0"
+version = "7.0.0"
 source = { editable = "." }
 
 [package.dev-dependencies]
